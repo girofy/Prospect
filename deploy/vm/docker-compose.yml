@@ -1,0 +1,52 @@
+# Tudo numa máquina só: app Girofy, Evolution API (WhatsApp) e túnel HTTPS da Cloudflare.
+# Nenhuma porta fica aberta na VM: o acesso de fora entra só pelo túnel.
+services:
+  app:
+    build: ../..
+    env_file: .env
+    environment:
+      EVOLUTION_URL: http://evolution:8080
+      PORT: "3000"
+    restart: unless-stopped
+    mem_limit: 300m
+    depends_on: [evolution]
+
+  evolution:
+    image: atendai/evolution-api:v2.2.3
+    env_file: .env
+    environment:
+      SERVER_URL: http://evolution:8080
+      AUTHENTICATION_API_KEY: ${EVOLUTION_API_KEY}
+      DATABASE_ENABLED: "true"
+      DATABASE_PROVIDER: postgresql
+      DATABASE_CONNECTION_URI: ${EVOLUTION_DATABASE_URI}
+      DATABASE_CONNECTION_CLIENT_NAME: evolution_girofy
+      DATABASE_SAVE_DATA_INSTANCE: "true"
+      DATABASE_SAVE_DATA_NEW_MESSAGE: "true"
+      DATABASE_SAVE_MESSAGE_UPDATE: "false"
+      DATABASE_SAVE_DATA_CONTACTS: "true"
+      DATABASE_SAVE_DATA_CHATS: "true"
+      CACHE_REDIS_ENABLED: "false"
+      CACHE_LOCAL_ENABLED: "true"
+      # O app recebe as mensagens pela rede interna, sem passar pela internet.
+      WEBHOOK_GLOBAL_ENABLED: "true"
+      WEBHOOK_GLOBAL_URL: http://app:3000/api/evolution/webhook?token=${EVOLUTION_WEBHOOK_TOKEN}
+      WEBHOOK_GLOBAL_WEBHOOK_BY_EVENTS: "false"
+      WEBHOOK_EVENTS_MESSAGES_UPSERT: "true"
+      WEBHOOK_EVENTS_CONNECTION_UPDATE: "true"
+      WEBHOOK_EVENTS_QRCODE_UPDATED: "true"
+      LOG_LEVEL: ERROR,WARN
+    volumes:
+      - evolution_instances:/evolution/instances
+    restart: unless-stopped
+    mem_limit: 450m
+
+  tunnel:
+    image: cloudflare/cloudflared:2025.4.0
+    command: tunnel --no-autoupdate run --token ${TUNNEL_TOKEN}
+    restart: unless-stopped
+    mem_limit: 64m
+    depends_on: [app]
+
+volumes:
+  evolution_instances:
