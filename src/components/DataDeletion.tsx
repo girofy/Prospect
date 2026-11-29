@@ -107,7 +107,7 @@ export const DataDeletion: React.FC<DataDeletionProps> = ({ onBack }) => {
   };
 
   return (
-    <div className="min-h-screen bg-[#F6F7FB] text-[#0B0B12] font-sans p-4 sm:p-8 max-w-3xl mx-auto selection:bg-[#1531F5] selection:text-white">
+    <div className="min-h-screen bg-[#F6F7FB] text-[#0B0B12] font-sans p-4 sm:p-8 max-w-3xl mx-auto selection:bg-[var(--g-accent)] selection:text-white">
       
       {/* Header */}
       <header className="border-b border-black/[0.08] pb-5 mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -169,7 +169,7 @@ export const DataDeletion: React.FC<DataDeletionProps> = ({ onBack }) => {
               
               <div className="p-3 bg-white border border-[#34C759]/20 rounded">
                 <span className="text-[11px] text-zinc-500 font-semibold block">Código de Confirmação Oficial:</span>
-                <span className="font-mono text-sm font-bold text-[#1531F5] select-all">
+                <span className="font-mono text-sm font-bold text-[var(--g-accent)] select-all">
                   {result.confirmationCode}
                 </span>
                 <p className="text-[10px] text-zinc-400 mt-1">
@@ -204,7 +204,7 @@ export const DataDeletion: React.FC<DataDeletionProps> = ({ onBack }) => {
                   value={identifier}
                   onChange={e => setIdentifier(e.target.value)}
                   placeholder="Ex: 5574988126578 ou seu@email.com"
-                  className="w-full px-3 py-2 text-xs bg-[#F6F7FB] border border-black/[0.08] rounded text-[#0B0B12] focus:outline-none focus:border-[#1531F5] focus:bg-white"
+                  className="w-full px-3 py-2 text-xs bg-[#F6F7FB] border border-black/[0.08] rounded text-[#0B0B12] focus:outline-none focus:border-[var(--g-accent)] focus:bg-white"
                 />
               </div>
 
@@ -217,7 +217,7 @@ export const DataDeletion: React.FC<DataDeletionProps> = ({ onBack }) => {
                   value={notes}
                   onChange={e => setNotes(e.target.value)}
                   placeholder="Ex: Não tenho interesse nos serviços ou não desejo mais ser contatado."
-                  className="w-full px-3 py-2 text-xs bg-[#F6F7FB] border border-black/[0.08] rounded text-[#0B0B12] focus:outline-none focus:border-[#1531F5] focus:bg-white"
+                  className="w-full px-3 py-2 text-xs bg-[#F6F7FB] border border-black/[0.08] rounded text-[#0B0B12] focus:outline-none focus:border-[var(--g-accent)] focus:bg-white"
                 />
               </div>
 
@@ -240,7 +240,7 @@ export const DataDeletion: React.FC<DataDeletionProps> = ({ onBack }) => {
         {/* Check Status Card */}
         <div className="p-5 bg-white border border-black/[0.08] rounded shadow-xs">
           <div className="flex items-center gap-2 text-xs font-bold text-[#0B0B12] uppercase tracking-wider mb-2">
-            <Key className="w-4 h-4 text-[#1531F5]" />
+            <Key className="w-4 h-4 text-[var(--g-accent)]" />
             <span>Consultar Comprovante de Exclusão (Callback Meta)</span>
           </div>
           <p className="text-xs text-zinc-500 mb-3">
@@ -253,7 +253,7 @@ export const DataDeletion: React.FC<DataDeletionProps> = ({ onBack }) => {
               value={searchCode}
               onChange={e => setSearchCode(e.target.value)}
               placeholder="Ex: del-1730389100000-abc12"
-              className="flex-1 px-3 py-2 text-xs font-mono bg-[#F6F7FB] border border-black/[0.08] rounded text-[#0B0B12] focus:outline-none focus:border-[#1531F5] focus:bg-white"
+              className="flex-1 px-3 py-2 text-xs font-mono bg-[#F6F7FB] border border-black/[0.08] rounded text-[#0B0B12] focus:outline-none focus:border-[var(--g-accent)] focus:bg-white"
             />
             <button
               type="button"

@@ -125,7 +125,7 @@ export default function DashboardTab() {
             {Math.round(quotaUsed * 100)}%
           </Ring>
           <div className="min-w-0 flex-1">
-            <div className="text-[15px] font-bold text-[#0B0B12] flex items-center gap-2"><Bot className="w-4 h-4 text-[#1531F5]" /> Agente de IA</div>
+            <div className="text-[15px] font-bold text-[#0B0B12] flex items-center gap-2"><Bot className="w-4 h-4 text-[var(--g-accent)]" /> Agente de IA</div>
             <div className="text-[13px] text-[#6B6F80] mt-0.5">Cota de hoje: {a.ia_usadas_hoje} de {a.ia_limite} respostas</div>
             <div className="flex flex-wrap gap-2 mt-2.5">
               <Pill tone={wa.tone}>{wa.icon}{wa.text}</Pill>

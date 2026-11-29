@@ -1,9 +1,10 @@
-import { MessageSquare, BarChart3, Cpu, Settings } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { MessageSquare, LayoutDashboard, Cpu, Settings, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import type { AppTab } from '../App';
 
 // Navegação única: a mesma lista alimenta a barra do desktop e o dock do celular.
 export const NAV: { id: AppTab; label: string; Icon: typeof MessageSquare }[] = [
-  { id: 'widgets', label: 'Hoje', Icon: BarChart3 },
+  { id: 'widgets', label: 'Hoje', Icon: LayoutDashboard },
   { id: 'conversas', label: 'Conversas', Icon: MessageSquare },
   { id: 'ia', label: 'Agente', Icon: Cpu },
   { id: 'ajustes', label: 'Ajustes', Icon: Settings },
@@ -11,10 +12,11 @@ export const NAV: { id: AppTab; label: string; Icon: typeof MessageSquare }[] = 
 
 interface Props { active: AppTab; onSelect: (t: AppTab) => void; badges?: Partial<Record<AppTab, number>> }
 
-export function DesktopNav({ active, onSelect, badges = {} }: Props) {
+export function Sidebar({ active, onSelect, badges = {}, collapsed, onToggle, logo }: Props & { collapsed: boolean; onToggle: () => void; logo: ReactNode }) {
   return (
-    <nav aria-label="Seções" className="hidden sm:block px-8 py-2 g-surface border-b g-line">
-      <div className="max-w-7xl mx-auto flex items-center gap-1">
+    <aside className="g-side" aria-label="Menu lateral">
+      <div className={`flex items-center h-11 mb-4 ${collapsed ? 'justify-center' : 'px-1.5'}`}>{collapsed ? <span className="scale-90">{logo}</span> : logo}</div>
+      <nav aria-label="Seções" className="flex flex-col gap-1">
         {NAV.map(({ id, label, Icon }) => {
           const on = active === id;
           return (
@@ -22,16 +24,25 @@ export function DesktopNav({ active, onSelect, badges = {} }: Props) {
               key={id}
               onClick={() => onSelect(id)}
               aria-current={on ? 'page' : undefined}
-              className={`flex items-center gap-2 px-3.5 h-10 rounded-xl text-[14px] transition-colors ${on ? 'g-nav-on font-semibold' : 'g-muted hover:g-ink font-medium'}`}
+              title={collapsed ? label : undefined}
+              className={`relative flex items-center gap-3 h-11 rounded-xl text-[15px] transition-colors ${collapsed ? 'justify-center' : 'px-3'} ${on ? 'g-nav-on font-semibold' : 'g-muted hover:g-row-on font-medium'}`}
             >
-              <Icon className="w-[18px] h-[18px]" />
-              <span>{label}</span>
-              {!!badges[id] && <span className="g-badge">{badges[id]}</span>}
+              <Icon className="w-[20px] h-[20px] shrink-0" strokeWidth={on ? 2.3 : 1.9} />
+              {!collapsed && <span className="truncate">{label}</span>}
+              {!!badges[id] && (collapsed ? <span className="g-badge absolute top-1 right-1.5" style={{ minWidth: 16, height: 16, fontSize: 10 }}>{badges[id]}</span> : <span className="g-badge ml-auto">{badges[id]}</span>)}
             </button>
           );
         })}
-      </div>
-    </nav>
+      </nav>
+      <button
+        onClick={onToggle}
+        aria-label={collapsed ? 'Expandir menu' : 'Recolher menu'}
+        title={collapsed ? 'Expandir menu' : 'Recolher menu'}
+        className={`mt-auto flex items-center gap-3 h-11 rounded-xl g-muted hover:g-row-on text-[14px] ${collapsed ? 'justify-center' : 'px-3'}`}
+      >
+        {collapsed ? <PanelLeftOpen className="w-[20px] h-[20px]" /> : <><PanelLeftClose className="w-[20px] h-[20px]" /><span>Recolher</span></>}
+      </button>
+    </aside>
   );
 }
 

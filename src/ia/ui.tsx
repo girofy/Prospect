@@ -14,7 +14,7 @@ export function SectionTitle({ icon, title, hint, right }: { icon?: ReactNode; t
     <div className="flex items-start justify-between gap-3 mb-4">
       <div className="min-w-0">
         <h2 className="text-[17px] font-bold tracking-tight text-[#0B0B12] flex items-center gap-2">
-          {icon && <span className="text-[#1531F5] shrink-0">{icon}</span>}
+          {icon && <span className="text-[var(--g-accent)] shrink-0">{icon}</span>}
           {title}
         </h2>
         {hint && <p className="text-[13px] text-[#6B6F80] mt-0.5 leading-snug">{hint}</p>}
@@ -29,7 +29,7 @@ const toneClass: Record<Tone, string> = {
   green: 'bg-[#34C759]/12 text-[#1f8a3a]',
   orange: 'bg-[#FF6A00]/14 text-[#b36b00]',
   red: 'bg-[#FF3B30]/12 text-[#c42b22]',
-  blue: 'bg-[#1531F5]/10 text-[#1531F5]',
+  blue: 'bg-[var(--g-accent)]/10 text-[var(--g-accent)]',
   gray: 'bg-black/[0.05] text-[#5B5F70]',
 };
 
@@ -60,7 +60,7 @@ export function Btn({
   children, onClick, kind = 'primary', disabled, type = 'button',
 }: { children: ReactNode; onClick?: () => void; kind?: 'primary' | 'soft' | 'danger'; disabled?: boolean; type?: 'button' | 'submit' }) {
   const styles =
-    kind === 'primary' ? 'bg-[#1531F5] text-white active:bg-[#0062c4]'
+    kind === 'primary' ? 'bg-[var(--g-accent)] text-white active:bg-[#0062c4]'
     : kind === 'danger' ? 'bg-[#FF3B30]/10 text-[#c42b22] active:bg-[#FF3B30]/20'
     : 'bg-black/[0.05] text-[#0B0B12] active:bg-black/[0.09]';
   return (
@@ -76,7 +76,7 @@ export function Btn({
 }
 
 export const inputCls =
-  'w-full rounded-xl border border-black/[0.1] bg-[var(--g-sunken)] px-3.5 py-2.5 text-[15px] text-[var(--g-ink)] placeholder:text-[#a1a1a6] outline-none focus:border-[#1531F5] focus:ring-4 focus:ring-[#1531F5]/10 transition';
+  'w-full rounded-xl border border-black/[0.1] bg-[var(--g-sunken)] px-3.5 py-2.5 text-[15px] text-[var(--g-ink)] placeholder:text-[#a1a1a6] outline-none focus:border-[var(--g-accent)] focus:ring-4 focus:ring-[var(--g-accent)]/10 transition';
 
 export function Empty({ title, hint }: { title: string; hint?: string }) {
   return (
