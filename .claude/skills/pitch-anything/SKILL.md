@@ -1,6 +1,6 @@
 ---
 name: pitch-anything
-description: Método de persuasão baseado em "Pitch Anything" (Oren Klaff). Use ao escrever ou revisar qualquer abordagem, pitch, mensagem fria, resposta a objeção, follow-up ou proposta, em qualquer nicho. Cobre controle de frame, status, atenção (desejo mais tensão), empilhamento de frames, neediness e como adaptar tudo para texto curto (WhatsApp). Não é específico de nenhum nicho.
+description: Persuasão em mensagem curta pelo método Pitch Anything (Klaff). Use em abordagem fria, objeção, follow-up e proposta, em qualquer nicho. Frame, status, atenção e neediness, adaptado a WhatsApp.
 ---
 
 # Pitch Anything: método geral de persuasão
