@@ -9,7 +9,7 @@ Fonte: *Pitch Anything*, de Oren Klaff (livro lido inteiro). Este arquivo é um 
 
 ## 0. Regras de uso (as que o livro e o projeto já trazem)
 
-Aplique tudo abaixo com força total. Só três pontos de método ficam fora, e cada um tem motivo prático:
+Aplique tudo abaixo com força total. Só quatro pontos de método ficam fora, e cada um tem motivo prático:
 
 - **Fato verdadeiro e verificável.** Sem número, caso, cliente ou resultado inventado. O poder do método vem de saber algo que o outro não sabe; fato falso quebra isso na primeira checagem. (Também é regra do projeto.)
 - **Urgência só se for real.** O próprio autor diz que o prazo precisa existir de fato. Escassez inventada some na primeira pergunta.
