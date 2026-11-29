@@ -76,11 +76,11 @@ export function Btn({
 }
 
 export const inputCls =
-  'w-full rounded-xl border border-black/[0.1] bg-[#FBFBFD] px-3.5 py-2.5 text-[15px] text-[#0B0B12] placeholder:text-[#a1a1a6] outline-none focus:border-[#1531F5] focus:ring-4 focus:ring-[#1531F5]/10 transition';
+  'w-full rounded-xl border border-black/[0.1] bg-[var(--g-sunken)] px-3.5 py-2.5 text-[15px] text-[var(--g-ink)] placeholder:text-[#a1a1a6] outline-none focus:border-[#1531F5] focus:ring-4 focus:ring-[#1531F5]/10 transition';
 
 export function Empty({ title, hint }: { title: string; hint?: string }) {
   return (
-    <div className="rounded-2xl bg-[#FBFBFD] border border-dashed border-black/[0.1] px-4 py-8 text-center">
+    <div className="rounded-2xl bg-[var(--g-sunken)] border border-dashed border-black/[0.1] px-4 py-8 text-center">
       <div className="text-[15px] font-semibold text-[#0B0B12]">{title}</div>
       {hint && <div className="text-[13px] text-[#6B6F80] mt-1">{hint}</div>}
     </div>

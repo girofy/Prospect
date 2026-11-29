@@ -80,7 +80,7 @@ export default function TodayCard() {
       </div>
 
       <div className="mt-4 h-3 rounded-full bg-black/[0.06] overflow-hidden" role="progressbar" aria-label="Abordagens enviadas hoje" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-        <div className="h-full rounded-full bg-gradient-to-r from-[#1531F5] to-[#34C759] transition-[width] duration-700 ease-out" style={{ width: `${pct}%` }} />
+        <div className="h-full rounded-full bg-[var(--g-accent)] transition-[width] duration-700 ease-out" style={{ width: `${pct}%` }} />
       </div>
       <p className="text-[13px] font-semibold text-[#0B0B12] mt-2">{goal}</p>
 
@@ -90,7 +90,7 @@ export default function TodayCard() {
           ['Conversando', s.inConversation],
           ['Taxa de resposta', `${rate}%`],
         ].map(([label, v]) => (
-          <div key={String(label)} className="rounded-2xl bg-[#F6F7FB] py-2.5">
+          <div key={String(label)} className="rounded-2xl bg-[var(--g-sunken)] py-2.5">
             <div className="text-[18px] font-bold tabular-nums text-[#0B0B12]">{v}</div>
             <div className="text-[11px] text-[#5B5F70] font-medium">{label}</div>
           </div>

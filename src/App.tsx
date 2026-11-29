@@ -1,6 +1,10 @@
 import GirofyLogo from './brand/GirofyLogo';
 import TodayCard from './ia/TodayCard';
 import FocoCard from './ia/FocoCard';
+import NeedsYou from './ia/NeedsYou';
+import { DesktopNav, MobileDock } from './ui/Nav';
+import CommandPalette from './ui/CommandPalette';
+import { useTheme, useFlag } from './ui/theme';
 import IAHub from './ia/IAHub.tsx';
 import React, { useState, useEffect, useMemo, useCallback, useRef, useLayoutEffect } from 'react';
 import gsap from 'gsap';
@@ -159,6 +163,16 @@ export default function App() {
   });
 
   const [activeTab, setActiveTab] = useState<AppTab>('widgets');
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const theme = useTheme();
+  const [showGoals, setShowGoals] = useFlag('girofy_goals', true);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPaletteOpen(o => !o); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   // Entrada suave de cada tela (GSAP): os blocos sobem e aparecem em sequência.
   const mainRef = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
@@ -950,8 +964,20 @@ export default function App() {
     return <DataDeletion onBack={() => navigateTo('/')} />;
   }
 
+  const goTab = (t: AppTab) => { setActiveTab(t); if (t === 'conversas') setMobilePane('list'); };
+  const openContact = (phone: string) => { setSelectedPhone(phone); setActiveTab('conversas'); setMobilePane('chat'); };
+  const syncAll = () => {
+    fetchContacts();
+    if (selectedPhone) fetchMessages(selectedPhone);
+    fetchAuditLogs();
+    checkWhatsAppStatus();
+    showToast('Dados sincronizados');
+  };
+  const waitingCount = contacts.filter(c => c.status === 'aguardando_humano' || (c.unreadCount || 0) > 0).length;
+  const navBadges: Partial<Record<AppTab, number>> = { widgets: waitingCount };
+
   return (
-    <div className="min-h-screen bg-[#F6F7FB] text-[#0B0B12] font-sans flex flex-col selection:bg-[#1531F5] selection:text-white pb-24 sm:pb-8">
+    <div className="min-h-screen bg-[var(--g-bg)] text-[var(--g-ink)] font-sans flex flex-col selection:bg-[#1531F5] selection:text-white pb-24 sm:pb-8">
       
       {/* Toast Notification (iOS banner style with soft curves) */}
       {toastMessage && (
@@ -970,7 +996,7 @@ export default function App() {
         <div className="flex items-center gap-2.5 shrink-0">
           <button 
             onClick={() => setShowPairingModal(true)}
-            className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-white border border-black/[0.06] text-xs text-zinc-700 hover:border-black/[0.15] transition-all shadow-xs"
+            className="flex items-center gap-2 px-3 h-9 rounded-full g-surface border g-line text-xs g-ink transition-colors"
             title="Gerenciar conexão do WhatsApp e Pareamento"
           >
             <span className={`w-2.5 h-2.5 rounded-full ${pairingData.status === 'connected' ? 'bg-[#34C759]' : 'bg-[#FF6A00]'} animate-pulse`} />
@@ -982,82 +1008,28 @@ export default function App() {
           </button>
 
           <button
-            onClick={() => {
-              fetchContacts();
-              if (selectedPhone) fetchMessages(selectedPhone);
-              fetchAuditLogs();
-              checkWhatsAppStatus();
-              showToast('Dados sincronizados');
-            }}
-            className="w-9 h-9 rounded-full bg-white border border-black/[0.06] flex items-center justify-center text-zinc-600 hover:text-zinc-900 hover:bg-zinc-50 transition-all shadow-xs"
+            onClick={() => setPaletteOpen(true)}
+            className="h-9 px-3 rounded-full g-surface border g-line flex items-center gap-2 g-muted text-[13px]"
+            title="Buscar (Ctrl/Cmd + K)"
+            aria-label="Buscar conversas, telas e ações"
+          >
+            <Search className="w-4 h-4" />
+            <span className="hidden sm:inline">Buscar</span>
+            <kbd className="hidden md:inline text-[11px] border g-line rounded px-1">⌘K</kbd>
+          </button>
+
+          <button
+            onClick={syncAll}
+            className="w-9 h-9 rounded-full g-surface border g-line flex items-center justify-center g-muted hover:g-ink transition-colors"
             title="Atualizar conversas e status"
+            aria-label="Atualizar dados"
           >
             <RefreshCw className="w-4 h-4" />
           </button>
         </div>
       </header>
 
-      {/* DESKTOP TOP SEGMENTED BAR (Hidden on mobile) */}
-      <div className="hidden sm:block px-8 py-3 bg-white/70 border-b border-black/[0.06]">
-        <div className="max-w-7xl mx-auto flex items-center justify-between">
-          <div className="inline-flex p-1 bg-[#E5E5EA]/80 rounded-2xl text-xs font-semibold gap-1">
-            <button
-              onClick={() => setActiveTab('conversas')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl transition-all ${
-                activeTab === 'conversas' 
-                  ? 'bg-white text-[#0B0B12] shadow-sm font-bold' 
-                  : 'text-zinc-600 hover:text-zinc-900'
-              }`}
-            >
-              <MessageSquare className="w-4 h-4 text-[#1531F5]" />
-              <span>Conversas</span>
-              {contacts.length > 0 && (
-                <span className="text-[11px] px-2 py-0.5 bg-zinc-200 text-zinc-700 rounded-full font-bold">
-                  {contacts.length}
-                </span>
-              )}
-            </button>
-
-            <button
-              onClick={() => setActiveTab('widgets')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl transition-all ${
-                activeTab === 'widgets' 
-                  ? 'bg-white text-[#0B0B12] shadow-sm font-bold' 
-                  : 'text-zinc-600 hover:text-zinc-900'
-              }`}
-            >
-              <BarChart3 className="w-4 h-4 text-[#34C759]" />
-              <span>Início</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('ia')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl transition-all ${
-                activeTab === 'ia' 
-                  ? 'bg-white text-[#0B0B12] shadow-sm font-bold' 
-                  : 'text-zinc-600 hover:text-zinc-900'
-              }`}
-            >
-              <Cpu className="w-4 h-4 text-[#1531F5]" />
-              <span>Agente</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('ajustes')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl transition-all ${
-                activeTab === 'ajustes' 
-                  ? 'bg-white text-[#0B0B12] shadow-sm font-bold' 
-                  : 'text-zinc-600 hover:text-zinc-900'
-              }`}
-            >
-              <Settings className="w-4 h-4 text-zinc-700" />
-              <span>Ajustes</span>
-            </button>
-          </div>
-
-
-        </div>
-      </div>
+      <DesktopNav active={activeTab} onSelect={goTab} badges={navBadges} />
 
       {/* MAIN VIEWPORT CONTAINER */}
       <main ref={mainRef} className="flex-1 max-w-7xl w-full mx-auto p-3.5 sm:p-6 flex flex-col gap-4">
@@ -1067,11 +1039,15 @@ export default function App() {
         {/* ========================================================================= */}
         {/* Only shown on main list view or when on widgets tab to keep phone organized */}
         {activeTab === 'widgets' && (
-          <section className="space-y-3.5">
-            
+          <section className="space-y-3.5 max-w-3xl mx-auto w-full">
+            <NeedsYou contacts={contacts} onOpen={openContact} />
             <TodayCard />
-            <FocoCard />
-
+            {showGoals ? <FocoCard /> : null}
+            <div className="flex justify-center">
+              <button onClick={() => setShowGoals(!showGoals)} className="text-[13px] g-muted underline underline-offset-4 min-h-[44px] px-3">
+                {showGoals ? 'Ocultar metas e sequência' : 'Mostrar metas e sequência'}
+              </button>
+            </div>
           </section>
         )}
 
@@ -1472,12 +1448,6 @@ export default function App() {
         {/* ========================================================================= */}
         {/* TAB 2: WIDGETS & MÉTRICAS (Modular iOS Dashboard) */}
         {/* ========================================================================= */}
-        {activeTab === 'widgets' && (
-          <div className="space-y-4">
-            
-          </div>
-        )}
-
         {/* ========================================================================= */}
         {/* TAB 3: MOTOR SDR GIROFY (Prompt, Sandbox & IA Rules) */}
         {/* ========================================================================= */}
@@ -1544,62 +1514,18 @@ export default function App() {
         )}
       </main>
 
-      {/* ========================================================================= */}
-      {/* MOBILE BOTTOM DOCK (iOS Cupertino Tab Bar with Comfortable Tap Targets) */}
-      {/* ========================================================================= */}
-      <nav className="sm:hidden fixed bottom-0 left-0 right-0 apple-dock z-40 px-3 py-2 flex items-center justify-around shadow-xl">
-        
-        <button
-          onClick={() => {
-            setActiveTab('conversas');
-            setMobilePane('list');
-          }}
-          className={`flex flex-col items-center gap-1 py-1.5 px-3 rounded-2xl transition-all ${
-            activeTab === 'conversas' 
-              ? 'text-[#1531F5] font-bold' 
-              : 'text-zinc-500 hover:text-zinc-800 font-medium'
-          }`}
-        >
-          <MessageSquare className="w-6 h-6 stroke-[2]" />
-          <span className="text-[11px] tracking-tight">Conversas</span>
-        </button>
+      <MobileDock active={activeTab} onSelect={goTab} badges={navBadges} />
 
-        <button
-          onClick={() => setActiveTab('widgets')}
-          className={`flex flex-col items-center gap-1 py-1.5 px-3 rounded-2xl transition-all ${
-            activeTab === 'widgets' 
-              ? 'text-[#1531F5] font-bold' 
-              : 'text-zinc-500 hover:text-zinc-800 font-medium'
-          }`}
-        >
-          <BarChart3 className="w-6 h-6 stroke-[2]" />
-          <span className="text-[11px] tracking-tight">Início</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('ia')}
-          className={`flex flex-col items-center gap-1 py-1.5 px-3 rounded-2xl transition-all ${
-            activeTab === 'ia' 
-              ? 'text-[#1531F5] font-bold' 
-              : 'text-zinc-500 hover:text-zinc-800 font-medium'
-          }`}
-        >
-          <Cpu className="w-6 h-6 stroke-[2]" />
-          <span className="text-[11px] tracking-tight">Agente</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('ajustes')}
-          className={`flex flex-col items-center gap-1 py-1.5 px-3 rounded-2xl transition-all ${
-            activeTab === 'ajustes' 
-              ? 'text-[#1531F5] font-bold' 
-              : 'text-zinc-500 hover:text-zinc-800 font-medium'
-          }`}
-        >
-          <Settings className="w-6 h-6 stroke-[2]" />
-          <span className="text-[11px] tracking-tight">Ajustes</span>
-        </button>
-      </nav>
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        contacts={contacts}
+        onTab={goTab}
+        onContact={openContact}
+        onTheme={theme.cycle}
+        onSync={syncAll}
+        onWhatsApp={() => setShowPairingModal(true)}
+      />
 
       {/* ADD CONTACT MODAL */}
       {showAddContactModal && (
