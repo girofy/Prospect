@@ -1,4 +1,5 @@
 import { sendEvolutionText } from './evolution';
+import { foraDoExpediente } from './expediente';
 
 // Aviso para o dono que NÃO depende só do WhatsApp: vai também para um push no celular (ntfy.sh).
 // Configuração: env NTFY_TOPIC (um nome secreto). O conteúdo é mínimo de propósito: sem telefone e sem texto de conversa.
@@ -32,6 +33,7 @@ export async function alertOwner(opts: { title: string; push: string; whatsapp?:
 let lastState: string | null = null;
 export function startConnectionWatch(getState: () => Promise<string | null>) {
   const tick = async () => {
+    if (foraDoExpediente()) return; // à noite a Evolution dorme de propósito; não é queda
     try {
       const st = await getState();
       if (!st) return;
