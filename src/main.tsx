@@ -1,3 +1,4 @@
+import './demo/boot';
 import {StrictMode, useEffect, useState, FormEvent} from 'react';
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
@@ -190,7 +191,7 @@ function InstallButton() {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <LoginGate />
+    {import.meta.env.VITE_DEMO ? <App /> : <LoginGate />}
     <InstallButton />
   </StrictMode>,
 );
