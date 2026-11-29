@@ -7,16 +7,14 @@ description: Método de persuasão baseado em "Pitch Anything" (Oren Klaff). Use
 
 Fonte: *Pitch Anything*, de Oren Klaff (livro lido inteiro). Este arquivo é um resumo operacional com palavras próprias, para o agente aplicar. Os exemplos do livro são de captação de dinheiro; aqui o que vale é o mecanismo, não o cenário.
 
-## 0. Limites que valem sempre (leia antes de aplicar)
+## 0. Regras de uso (as que o livro e o projeto já trazem)
 
-O livro mostra algumas táticas agressivas ou enganosas. Não use:
+Aplique tudo abaixo com força total. Só três pontos de método ficam fora, e cada um tem motivo prático:
 
-- Ameaça, intimidação ou humilhação (o exemplo do FBI e da van preta é o que NÃO fazer).
-- Escassez ou urgência inventada. O próprio autor diz que o prazo precisa ser real.
-- História pessoal inventada. A história de intriga tem que ser verdadeira.
-- Afirmação sobre o negócio da pessoa sem prova (site, Google, reputação, números).
-- Insistência depois de um "não" claro ou de um pedido para parar. Parar é o ponto: quem se afasta ganha status, quem persegue perde.
-- Manipulação para a pessoa comprar algo de que não precisa. O método serve para ser ouvido e escolhido, não para forçar.
+- **Fato verdadeiro e verificável.** Sem número, caso, cliente ou resultado inventado. O poder do método vem de saber algo que o outro não sabe; fato falso quebra isso na primeira checagem. (Também é regra do projeto.)
+- **Urgência só se for real.** O próprio autor diz que o prazo precisa existir de fato. Escassez inventada some na primeira pergunta.
+- **Tensão e provocação, sem ameaça.** O exemplo do FBI é um caso real de recuperação de dinheiro, não roteiro de venda. Em venda, a tensão vem de desafiar, empurrar e se afastar, não de intimidar. Ameaça faz o lead bloquear e denunciar.
+- **"Não" claro encerra.** O método ensina a se afastar no momento certo: quem se retira com calma vira o prêmio, quem insiste vira necessitado.
 
 Humor e leveza são parte obrigatória do método. Sem isso a mesma tática vira grosseria.
 
