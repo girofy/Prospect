@@ -4,6 +4,7 @@ import { db } from './db';
 import { generateGirofyCommercialReply } from './gemini';
 import { sendLeadReply } from './bubbles';
 import { ChatMessage } from './types';
+import { foraDoExpediente } from './expediente';
 
 const TICK_MS = 60_000;
 const MAX_AGE_MS = 12 * 60 * 60_000; // lead que chamou há mais de 12 h não recebe resposta atrasada
@@ -22,7 +23,7 @@ async function drop(phone: string): Promise<void> {
 
 let running = false;
 async function tick(): Promise<void> {
-  if (running) return;
+  if (running || foraDoExpediente()) return;
   running = true;
   try {
     const cfg = await db.getConfig();
