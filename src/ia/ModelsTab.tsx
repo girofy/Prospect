@@ -173,7 +173,7 @@ export default function ModelsTab() {
             return (
               <div key={i} className="apple-card-sunken p-3">
                 <div className="flex items-center gap-2.5 mb-2.5">
-                  <span className="w-6 h-6 rounded-full bg-[#1531F5] text-white text-[12px] font-bold flex items-center justify-center shrink-0">{i + 1}</span>
+                  <span className="w-6 h-6 rounded-full bg-[var(--g-accent)] text-white text-[12px] font-bold flex items-center justify-center shrink-0">{i + 1}</span>
                   <select value={it.provider} onChange={e => upd(i, { provider: e.target.value as Item['provider'] })} className={`${inputCls} !py-2 !w-auto`}>
                     <option value="gemini">Gemini</option>
                     <option value="groq">Groq</option>
@@ -222,7 +222,7 @@ export default function ModelsTab() {
         <SectionTitle title="Ler chave e descobrir modelos" hint="Eu leio a chave, listo o que ela enxerga e, no Groq, testo uma resposta real em cada candidato." />
         <div className="flex gap-2 mb-3">
           {(['groq', 'gemini'] as const).map(p => (
-            <button key={p} onClick={() => { setReader(p); setReading(null); setReadErr(''); }} className={`flex-1 py-2.5 rounded-xl text-[14px] font-semibold ${reader === p ? 'bg-[#1531F5] text-white' : 'bg-black/[0.05] text-[#0B0B12]'}`}>{p === 'groq' ? 'Groq' : 'Gemini'}</button>
+            <button key={p} onClick={() => { setReader(p); setReading(null); setReadErr(''); }} className={`flex-1 py-2.5 rounded-xl text-[14px] font-semibold ${reader === p ? 'bg-[var(--g-accent)] text-white' : 'bg-black/[0.05] text-[#0B0B12]'}`}>{p === 'groq' ? 'Groq' : 'Gemini'}</button>
           ))}
         </div>
         <Btn kind="soft" onClick={readKey} disabled={reading_busy}><span className="inline-flex items-center gap-2"><Search className="w-4 h-4" />{reading_busy ? 'Lendo e testando…' : 'Ler chave salva'}</span></Btn>

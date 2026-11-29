@@ -53,7 +53,7 @@ export default function IAHub() {
                 role="tab"
                 aria-selected={on}
                 onClick={() => choose(t.id)}
-                className={`flex-1 min-w-[84px] flex flex-col items-center gap-0.5 py-2 px-2 rounded-xl text-[11px] sm:text-[13px] font-semibold transition-all whitespace-nowrap ${on ? 'bg-white text-[#1531F5] shadow-[0_1px_3px_rgba(0,0,0,0.14)]' : 'text-[#5B5F70]'}`}
+                className={`flex-1 min-w-[84px] flex flex-col items-center gap-0.5 py-2 px-2 rounded-xl text-[11px] sm:text-[13px] font-semibold transition-all whitespace-nowrap ${on ? 'bg-white text-[var(--g-accent)] shadow-[0_1px_3px_rgba(0,0,0,0.14)]' : 'text-[#5B5F70]'}`}
               >
                 <Icon className="w-[18px] h-[18px]" />
                 <span className="leading-none">{t.label}</span>

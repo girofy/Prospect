@@ -12,7 +12,7 @@ export default function GirofyLogo({ className = '', dark = false }: { className
   return (
     <span className={`inline-flex items-center gap-2.5 select-none ${className}`}>
       <GirofyMark className="w-8 h-8" />
-      <span className="font-display text-[21px] font-semibold tracking-[-0.03em] leading-none" style={{ color: dark ? '#fff' : 'var(--v-ink)' }}>Girofy</span>
+      <span className="font-display text-[21px] font-semibold tracking-[-0.03em] leading-none" style={{ color: dark ? '#fff' : 'var(--g-ink)' }}>Girofy</span>
     </span>
   );
 }

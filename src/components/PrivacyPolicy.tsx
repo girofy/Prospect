@@ -7,7 +7,7 @@ interface PrivacyPolicyProps {
 
 export const PrivacyPolicy: React.FC<PrivacyPolicyProps> = ({ onBack }) => {
   return (
-    <div className="min-h-screen bg-[#F6F7FB] text-[#0B0B12] font-sans p-4 sm:p-8 max-w-4xl mx-auto selection:bg-[#1531F5] selection:text-white">
+    <div className="min-h-screen bg-[#F6F7FB] text-[#0B0B12] font-sans p-4 sm:p-8 max-w-4xl mx-auto selection:bg-[var(--g-accent)] selection:text-white">
       
       {/* Header Bar */}
       <header className="border-b border-black/[0.08] pb-5 mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -44,7 +44,7 @@ export const PrivacyPolicy: React.FC<PrivacyPolicyProps> = ({ onBack }) => {
         {/* Section 1 */}
         <section className="p-4 bg-white border border-black/[0.08] rounded shadow-xs space-y-2">
           <div className="flex items-center gap-2 text-xs font-bold text-[#0B0B12] uppercase tracking-wider">
-            <ShieldCheck className="w-4 h-4 text-[#1531F5]" />
+            <ShieldCheck className="w-4 h-4 text-[var(--g-accent)]" />
             <span>1. Identificação do Controlador</span>
           </div>
           <p>
@@ -67,7 +67,7 @@ export const PrivacyPolicy: React.FC<PrivacyPolicyProps> = ({ onBack }) => {
         {/* Section 2 */}
         <section className="p-4 bg-white border border-black/[0.08] rounded shadow-xs space-y-2">
           <div className="flex items-center gap-2 text-xs font-bold text-[#0B0B12] uppercase tracking-wider">
-            <FileText className="w-4 h-4 text-[#1531F5]" />
+            <FileText className="w-4 h-4 text-[var(--g-accent)]" />
             <span>2. Dados Coletados</span>
           </div>
           <p>Tratamos estritamente os dados necessários para o atendimento comercial e qualificação de interesse em soluções digitais:</p>
@@ -82,7 +82,7 @@ export const PrivacyPolicy: React.FC<PrivacyPolicyProps> = ({ onBack }) => {
         {/* Section 3 */}
         <section className="p-4 bg-white border border-black/[0.08] rounded shadow-xs space-y-2">
           <div className="flex items-center gap-2 text-xs font-bold text-[#0B0B12] uppercase tracking-wider">
-            <Lock className="w-4 h-4 text-[#1531F5]" />
+            <Lock className="w-4 h-4 text-[var(--g-accent)]" />
             <span>3. Finalidades do Tratamento e Bases Legais</span>
           </div>
           <p>
@@ -98,7 +98,7 @@ export const PrivacyPolicy: React.FC<PrivacyPolicyProps> = ({ onBack }) => {
         {/* Section 4 */}
         <section className="p-4 bg-white border border-black/[0.08] rounded shadow-xs space-y-2">
           <div className="flex items-center gap-2 text-xs font-bold text-[#0B0B12] uppercase tracking-wider">
-            <ShieldCheck className="w-4 h-4 text-[#1531F5]" />
+            <ShieldCheck className="w-4 h-4 text-[var(--g-accent)]" />
             <span>4. Subprocessadores e Provedores de Serviço</span>
           </div>
           <p>Para prover a infraestrutura técnica e de inteligência artificial, utilizamos provedores com alto padrão de segurança:</p>
@@ -125,7 +125,7 @@ export const PrivacyPolicy: React.FC<PrivacyPolicyProps> = ({ onBack }) => {
         {/* Section 5 */}
         <section className="p-4 bg-white border border-black/[0.08] rounded shadow-xs space-y-2">
           <div className="flex items-center gap-2 text-xs font-bold text-[#0B0B12] uppercase tracking-wider">
-            <FileText className="w-4 h-4 text-[#1531F5]" />
+            <FileText className="w-4 h-4 text-[var(--g-accent)]" />
             <span>5. Direitos do Titular (Art. 18 LGPD)</span>
           </div>
           <p>O titular dos dados tem o direito garantido de solicitar a qualquer momento:</p>
@@ -133,7 +133,7 @@ export const PrivacyPolicy: React.FC<PrivacyPolicyProps> = ({ onBack }) => {
             <li>Confirmação da existência de tratamento e acesso aos dados.</li>
             <li>Correção de dados incompletos, inexatos ou desatualizados.</li>
             <li>Anonimização, bloqueio ou eliminação de dados desnecessários.</li>
-            <li><strong>Eliminação simplificada:</strong> Disponibilizamos uma página pública direta para solicitação de exclusão em <a href="/data-deletion" className="text-[#1531F5] underline">/data-deletion</a>.</li>
+            <li><strong>Eliminação simplificada:</strong> Disponibilizamos uma página pública direta para solicitação de exclusão em <a href="/data-deletion" className="text-[var(--g-accent)] underline">/data-deletion</a>.</li>
             <li>Opt-out imediato por mensagem no próprio WhatsApp comercial enviando palavras como "sair", "parar" ou "descadastrar".</li>
           </ul>
         </section>
@@ -141,7 +141,7 @@ export const PrivacyPolicy: React.FC<PrivacyPolicyProps> = ({ onBack }) => {
         {/* Section 6 */}
         <section className="p-4 bg-white border border-black/[0.08] rounded shadow-xs space-y-2">
           <div className="flex items-center gap-2 text-xs font-bold text-[#0B0B12] uppercase tracking-wider">
-            <Lock className="w-4 h-4 text-[#1531F5]" />
+            <Lock className="w-4 h-4 text-[var(--g-accent)]" />
             <span>6. Retenção e Segurança</span>
           </div>
           <p>

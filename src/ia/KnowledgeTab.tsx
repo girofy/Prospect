@@ -114,10 +114,10 @@ export default function KnowledgeTab() {
           onDragOver={e => { e.preventDefault(); setDrag(true); }}
           onDragLeave={() => setDrag(false)}
           onDrop={onDrop}
-          className={`flex flex-col items-center justify-center text-center rounded-2xl border-2 border-dashed px-4 py-8 cursor-pointer transition-colors ${drag ? 'border-[#1531F5] bg-[#1531F5]/5' : 'border-black/[0.12] bg-[#FBFBFD] active:bg-black/[0.03]'}`}
+          className={`flex flex-col items-center justify-center text-center rounded-2xl border-2 border-dashed px-4 py-8 cursor-pointer transition-colors ${drag ? 'border-[var(--g-accent)] bg-[var(--g-accent)]/5' : 'border-black/[0.12] bg-[#FBFBFD] active:bg-black/[0.03]'}`}
         >
           <input ref={fileRef} type="file" accept={ACCEPT} className="hidden" onChange={e => handleFile(e.target.files?.[0])} />
-          <div className="w-12 h-12 rounded-2xl bg-[#1531F5]/10 text-[#1531F5] flex items-center justify-center mb-3">
+          <div className="w-12 h-12 rounded-2xl bg-[var(--g-accent)]/10 text-[var(--g-accent)] flex items-center justify-center mb-3">
             <UploadCloud className="w-6 h-6" />
           </div>
           <div className="text-[15px] font-bold text-[#0B0B12]">{reading ? 'Lendo o arquivo…' : 'Toque para escolher um arquivo'}</div>
@@ -138,7 +138,7 @@ export default function KnowledgeTab() {
             <span className="text-[12.5px] text-[#6B6F80] tabular-nums">{text.length.toLocaleString('pt-BR')} caracteres</span>
           </div>
           {msg && (
-            <div className={`rounded-xl px-3.5 py-2.5 text-[13.5px] font-medium flex items-start gap-2 ${msg.kind === 'ok' ? 'bg-[#34C759]/12 text-[#1f8a3a]' : msg.kind === 'err' ? 'bg-[#FF3B30]/10 text-[#c42b22]' : 'bg-[#1531F5]/8 text-[#0058b0]'}`}>
+            <div className={`rounded-xl px-3.5 py-2.5 text-[13.5px] font-medium flex items-start gap-2 ${msg.kind === 'ok' ? 'bg-[#34C759]/12 text-[#1f8a3a]' : msg.kind === 'err' ? 'bg-[#FF3B30]/10 text-[#c42b22]' : 'bg-[var(--g-accent)]/8 text-[#0058b0]'}`}>
               {msg.kind === 'ok' && <Check className="w-4 h-4 mt-0.5 shrink-0" />}
               <span>{msg.text}</span>
             </div>
@@ -160,7 +160,7 @@ export default function KnowledgeTab() {
             {docs.map(d => (
               <div key={d.id} className="py-3 px-1">
                 <div className="flex items-center gap-3">
-                  <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${d.active ? 'bg-[#1531F5]/10 text-[#1531F5]' : 'bg-black/[0.05] text-[#a1a1a6]'}`}><FileText className="w-[18px] h-[18px]" /></div>
+                  <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${d.active ? 'bg-[var(--g-accent)]/10 text-[var(--g-accent)]' : 'bg-black/[0.05] text-[#a1a1a6]'}`}><FileText className="w-[18px] h-[18px]" /></div>
                   <button className="min-w-0 flex-1 text-left" onClick={() => setOpen(open === d.id ? null : d.id)}>
                     <div className={`text-[14.5px] font-semibold leading-snug line-clamp-2 ${d.active ? 'text-[#0B0B12]' : 'text-[#a1a1a6]'}`}>{d.title}</div>
                     <div className="text-[12px] text-[#6B6F80] tabular-nums">{d.content.length.toLocaleString('pt-BR')} caracteres</div>
