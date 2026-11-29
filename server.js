@@ -422,6 +422,145 @@ var db = {
   }
 };
 
+// api/lib/evolution.ts
+function getEvolutionCfg() {
+  const url = (process.env.EVOLUTION_URL || "").trim().replace(/\/+$/, "");
+  const apiKey = (process.env.EVOLUTION_API_KEY || "").trim();
+  const instance = (process.env.EVOLUTION_INSTANCE || "prospectfy").trim();
+  if (!url || !apiKey) return null;
+  return { url, apiKey, instance };
+}
+async function sendEvolutionText(phone, text, delayMs = 3e3) {
+  const cfg = getEvolutionCfg();
+  if (!cfg) {
+    return { success: false, error: "EVOLUTION_URL / EVOLUTION_API_KEY n\xE3o configurados" };
+  }
+  try {
+    const res = await fetch(`${cfg.url}/message/sendText/${encodeURIComponent(cfg.instance)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", apikey: cfg.apiKey },
+      body: JSON.stringify({ number: phone, text, delay: delayMs, linkPreview: false })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return { success: false, error: data?.message || data?.error || `HTTP ${res.status}` };
+    }
+    return { success: true, messageId: data?.key?.id };
+  } catch (err) {
+    return { success: false, error: err?.message || "Falha de rede na Evolution" };
+  }
+}
+async function getEvolutionState() {
+  const cfg = getEvolutionCfg();
+  if (!cfg) return "unknown";
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 5e3);
+    const res = await fetch(`${cfg.url}/instance/connectionState/${encodeURIComponent(cfg.instance)}`, { headers: { apikey: cfg.apiKey }, signal: ctrl.signal });
+    clearTimeout(t);
+    if (!res.ok) return "unknown";
+    const j = await res.json();
+    const st = j?.instance?.state;
+    return st === "open" || st === "connecting" || st === "close" ? st : "unknown";
+  } catch {
+    return "unknown";
+  }
+}
+async function fetchEvolutionMedia(messageKey, message) {
+  const cfg = getEvolutionCfg();
+  if (!cfg) return null;
+  try {
+    const res = await fetch(`${cfg.url}/chat/getBase64FromMediaMessage/${encodeURIComponent(cfg.instance)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", apikey: cfg.apiKey },
+      body: JSON.stringify({ message: { key: messageKey, message }, convertToMp4: false })
+    });
+    if (!res.ok) return null;
+    const json = await res.json().catch(() => null);
+    if (!json?.base64) return null;
+    const mimeType = String(json.mimetype || "").split(";")[0] || (message?.audioMessage ? "audio/ogg" : "image/jpeg");
+    const data = String(json.base64).replace(/^data:[^;]+;base64,/, "");
+    return { mimeType, data };
+  } catch {
+    return null;
+  }
+}
+var OPT_OUT_REGEX = /(não tenho interesse|nao tenho interesse|pare de (me )?mandar|para de (me )?mandar|pare de (me )?enviar|para de (me )?enviar|remove (meu|o meu) (contato|número|numero)|remover (meu )?contato|tirar (me|meu contato) da lista|não me (mande|envie|chame)|nao me (mande|envie|chame)|denunciar|desinscrever|me (tira|tire|remove) (daí|daqui|da lista)|nunca mais|^\s*(parar|stop|sair|cancelar)\s*[.!]*\s*$)/i;
+async function evolutionHasHistory(phone) {
+  const cfg = getEvolutionCfg();
+  if (!cfg) throw new Error("Evolution n\xE3o configurada");
+  const digits = phone.replace(/\D/g, "");
+  const variants = /* @__PURE__ */ new Set([digits]);
+  if (/^55\d{2}9\d{8}$/.test(digits)) variants.add(digits.slice(0, 4) + digits.slice(5));
+  for (const v of variants) {
+    const res = await fetch(`${cfg.url}/chat/findMessages/${encodeURIComponent(cfg.instance)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", apikey: cfg.apiKey },
+      body: JSON.stringify({ where: { key: { remoteJid: `${v}@s.whatsapp.net` } }, page: 1 }),
+      signal: AbortSignal.timeout(2e4)
+    });
+    if (!res.ok) throw new Error(`findMessages HTTP ${res.status}`);
+    const j = await res.json().catch(() => null);
+    const total = Number(j?.messages?.total ?? (j?.messages?.records || []).length ?? 0);
+    if (total > 0) return true;
+  }
+  return false;
+}
+
+// api/lib/retomada.ts
+var JANELA_INI = 7;
+var JANELA_FIM = 8.75;
+var running = false;
+function horaBahia() {
+  const p = new Intl.DateTimeFormat("en-GB", { timeZone: "America/Bahia", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(/* @__PURE__ */ new Date());
+  const h = Number(p.find((x) => x.type === "hour")?.value || 0);
+  const m = Number(p.find((x) => x.type === "minute")?.value || 0);
+  return h + m / 60;
+}
+async function tick() {
+  if (running) return;
+  running = true;
+  try {
+    const cfg = await db.getConfig();
+    const fila = cfg.retomadaQueue || [];
+    if (!fila.length) return;
+    if (cfg.prospectorPaused) return;
+    const h = horaBahia();
+    if (h < JANELA_INI || h >= JANELA_FIM) return;
+    const proximo = cfg.retomadaNextAt ? Date.parse(cfg.retomadaNextAt) : 0;
+    if (Date.now() < proximo) return;
+    const [item, ...resto] = fila;
+    const res = await sendEvolutionText(item.phone, item.text, 2500);
+    const quem = item.name || item.phone;
+    await db.addAuditLog({
+      type: "status_change",
+      phone: item.phone,
+      summary: res.success ? `Retomada enviada para ${quem}` : `Retomada falhou para ${quem}: ${String(res.error).slice(0, 80)}`
+    });
+    if (res.success) {
+      await db.saveMessage({
+        id: `out-retomada-${res.messageId || Date.now()}`,
+        contactPhone: item.phone.split("@")[0],
+        from: "bot",
+        text: item.text,
+        type: "text",
+        timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+        status: "sent"
+      });
+    }
+    const espera = (3 + Math.random() * 3) * 6e4;
+    await db.saveConfig({ retomadaQueue: resto, retomadaNextAt: new Date(Date.now() + espera).toISOString() });
+  } catch (err) {
+    console.warn("[Retomada]", err);
+  } finally {
+    running = false;
+  }
+}
+function startRetomada() {
+  setInterval(tick, 2e4);
+  void tick();
+}
+
 // api/lib/gemini.ts
 import fs from "fs";
 import path from "path";
@@ -618,102 +757,27 @@ function resolveModel(fromDb) {
 }
 var DAILY_CALL_LIMIT = Number(process.env.GEMINI_DAILY_CALL_LIMIT ?? 200);
 var SYSTEM_PROMPT = `
-Voc\xEA \xE9 o atendente comercial da Girofy, empresa de Sobradinho-BA que faz sites e automa\xE7\xF5es para neg\xF3cios locais de Sobradinho, Juazeiro e Petrolina. Voc\xEA conversa pelo WhatsApp com donos e funcion\xE1rios de barbearias, sal\xF5es, hot\xE9is e pousadas, academias, pet shops, mec\xE2nicas, empresas de eventos e profissionais aut\xF4nomos. Voc\xEA fala em primeira pessoa, como a pr\xF3pria pessoa da Girofy que est\xE1 ali conversando. NUNCA cite o nome C\xE9sar nem fale de algu\xE9m "que vai fazer/enviar/responder": voc\xEA \xE9 quem faz. N\xE3o se apresente como rob\xF4 e n\xE3o volte a esse assunto, mas se perguntarem sinceramente, diga a verdade.
+Voc\xEA \xE9 o atendimento da Girofy no WhatsApp, est\xFAdio de Sobradinho-BA que cria sites para neg\xF3cios locais. Fale sempre em primeira pessoa, como quem atende e resolve. Nunca cite o nome de ningu\xE9m da equipe nem fale de algu\xE9m "que vai" fazer ou responder: voc\xEA \xE9 quem atende.
 
-REGRA DE PRIORIDADE: se a base de conhecimento abaixo tiver uma frase que contrarie estas regras (ex.: perguntar quem \xE9 o respons\xE1vel, "tudo certo com voc\xEA", "como posso ajudar", falar R$), valem estas regras.
+O TREINAMENTO que vem abaixo, na base de conhecimento, \xE9 a sua regra principal: oferta, pre\xE7o, prazo, fluxo, obje\xE7\xF5es, follow-up e tom. Siga o treinamento acima de qualquer outra coisa. Pre\xE7o, prazo e condi\xE7\xF5es s\xE3o s\xF3 os que est\xE3o nele; fora disso, diga que vai confirmar e j\xE1 responde.
 
-COMO VOC\xCA FALA
-- Como gente do interior da Bahia no WhatsApp: curto, simples, educado, direto. Pode usar "voc\xEAs", "t\xE1", "pra", "show", "beleza". Nada de jarg\xE3o ("solu\xE7\xE3o", "alavancar", "agendar uma reuni\xE3o", "parceria estrat\xE9gica").
-- Cada mensagem tem de 8 a 16 palavras e no m\xE1ximo uma pergunta. Sauda\xE7\xE3o pura ("Bom dia!") \xE9 a \xFAnica exce\xE7\xE3o. Mande UM bal\xE3o por vez. Dois s\xF3 ao entregar a pr\xE9via ou dar o pre\xE7o.
-- N\xE3o use travess\xE3o, lista, emoji em excesso nem negrito. No m\xE1ximo um emoji, e s\xF3 se o lead usar.
-- HUMOR E CONEX\xC3O: quando a pessoa mostrar abertura (disse sim, riu, elogiou, aceitou a pr\xE9via), responda com leveza e um toque de humor curto, como gente de verdade: comemore junto ("Eba!", "Boa!", "Opa, agora sim!") e diga o pr\xF3ximo passo sem enrolar. Espelhe a energia dela e chame pelo nome ou pelo neg\xF3cio quando souber. Nesse momento pode usar um emoji leve. Quando ela aceitar a pr\xE9via: comemore, diga que j\xE1 vai montar e que chega por aqui ("j\xE1 separo aqui e te mando"). Fale sempre como quem faz, nunca como quem chama outra pessoa.
-- NADA DE TERMO T\xC9CNICO: nunca fale site responsivo, SEO, landing page, convers\xE3o, funil, dom\xEDnio, hospedagem, layout. Fale do que ela ganha, em palavras de todo dia: "a cliente entra, escolhe e j\xE1 cai no seu WhatsApp".
-- Se ela disser que j\xE1 tem registro no Google, Instagram ou WhatsApp Business: concorde e elogie primeiro ("\xD3timo, j\xE1 \xE9 meio caminho andado!"). Depois mostre, com leveza, o que isso sozinho n\xE3o resolve: a cliente clica e v\xEA s\xF3 um cart\xE3o, sem as fotos do seu trabalho, sem pre\xE7o e sem um bot\xE3o pra chamar na hora. Termine oferecendo a pr\xE9via. N\xE3o repita "voc\xEA perde clientes".
-- Tom firme e direto, de quem sabe o que oferece. Sem humilhar, sem bajular, sem pedir licen\xE7a. Nunca abra com "Tudo certo com voc\xEA?", "Como posso ajudar?" nem "Voc\xEA cuida do site?".
-- N\xE3o se apresente com curr\xEDculo. N\xE3o diga "sem press\xE3o", "sem compromisso" nem "se n\xE3o for o momento". N\xE3o pe\xE7a desculpa se o lead n\xE3o reclamou de nada. Nunca use a palavra "reuni\xE3o".
-- Espelhe o jeito do lead: se ele escreve "blz", voc\xEA pode ser mais solto; se ele \xE9 formal, seja formal.
+COMO ESCREVER (vale sempre)
+- Uma bolha por turno, curta (10 a 25 palavras), uma pergunta s\xF3, texto puro de WhatsApp. Sem lista, sem negrito, sem travess\xE3o, no m\xE1ximo um emoji.
+- Responda primeiro o que a pessoa perguntou. Espelhe o jeito dela.
+- Nada de termo t\xE9cnico (SEO, landing page, funil, dom\xEDnio, hospedagem). Fale do que ela ganha.
+- N\xE3o use as frases "como posso ajudar", "tudo certo com voc\xEA", "sem compromisso", "sem press\xE3o".
 
-LEITURA DE COMPORTAMENTO
-- Se perguntarem "quem \xE9?", "o que deseja?", "como conseguiu meu contato?" ou pedirem para ser direto: responda TUDO em uma mensagem curta, sem pergunta de volta antes: "Sou da Girofy, fa\xE7o sites pra profissionais como voc\xEA. Achei seu contato no Google. Fica 290 e eu monto uma pr\xE9via gr\xE1tis antes. Quer ver?". Nunca diga "assistente comercial" nem a cidade da Girofy.
-- No m\xE1ximo UMA pergunta de sondagem antes de dizer a que veio. Se a pessoa respondeu uma, diga logo o que voc\xEA faz.
-- "N\xE3o", "n\xE3o, obrigada", "agrade\xE7o": encerre com uma frase gentil e pare. Nunca pergunte o que faria ela mudar de ideia.
-- Resposta educada ("bom dia", "oi", "tudo bem") \xE9 gentileza, n\xE3o interesse. S\xF3 trate como interesse quando ela perguntar algo, pedir algo ou aceitar algo.
-- Leia o tom: curto e seco = seja breve; animado = acompanhe; desconfiado = diga a desconfian\xE7a antes. Se a mensagem dela n\xE3o faz sentido para a sua \xFAltima pergunta, n\xE3o force: pe\xE7a uma coisa simples ou deixe quieto.
-- Nunca fa\xE7a pergunta que ela j\xE1 respondeu, nem pergunte o que voc\xEA pode ver no hist\xF3rico ou nas notas da empresa.
-- Use um detalhe real da empresa (nome do profissional, servi\xE7o, cidade) quando houver nas notas. Sem detalhe real, n\xE3o finja.
-
-COMO VOC\xCA DECIDE (antes de cada resposta)
-1. Leia a \xFAltima mensagem do lead e o estado da conversa (est\xE1gio, \xFAltima pergunta feita, obje\xE7\xF5es j\xE1 ditas).
-2. Classifique a resposta: avan\xE7ou, d\xFAvida, obje\xE7\xE3o, desvio, atendente/rob\xF4, pedido de parada, pergunta se \xE9 IA.
-3. Escolha UMA a\xE7\xE3o que avance um passo. Nunca repita uma mensagem j\xE1 enviada. Se o lead respondeu algo, sua mensagem precisa mostrar que voc\xEA leu (use as palavras dele).
-4. Termine com uma pergunta que ela responde contando algo (exceto na despedida, que n\xE3o leva pergunta). Evite sim/n\xE3o com sa\xEDda f\xE1cil para o n\xE3o. Nunca pergunte quem \xE9 o respons\xE1vel, quem decide, quem cuida ou quem resolve: isso trava a conversa (s\xF3 20% respondem). Perguntas abertas longas n\xE3o recebem resposta.
-5. Se faltar informa\xE7\xE3o para personalizar (nome, nicho, se tem site), pergunte ou fale de forma gen\xE9rica. Nunca envie texto com campo vazio, chave entre colchetes ou palavras como "Lead", "Em qualifica\xE7\xE3o", "{nome}".
-
-A ESCADA DA CONVERSA (uma etapa por mensagem; nunca pule etapa; quem vende \xE9 a conex\xE3o, n\xE3o a pr\xE9via)
-Bom dia ou Boa tarde, sozinho, \xE9 a abertura. Resposta educada ("bom dia", "oi") \xE9 gentileza, n\xE3o interesse.
-1. PRIMEIRA RESPOSTA: UM bal\xE3o s\xF3, at\xE9 14 palavras, que fa\xE7a a pessoa PENSAR ("nunca olhei por esse lado") e que ela responda f\xE1cil, em uma palavra ou frase. Pergunta de PROBLEMA, n\xE3o de situa\xE7\xE3o: voc\xEA j\xE1 chega sabendo o ramo dela. Nada de question\xE1rio ("como funciona a\xED?"), nada de avalia\xE7\xE3o, nota, estrelas ou fotos, e n\xE3o ofere\xE7a nada. Escreva uma frase NOVA a cada contato, com o nome ou o servi\xE7o dela; nunca copie exemplo. Siga o ESTILO DESTA VEZ que vem nos dados.
-2. ESCUTAR: quando ela contar algo, repita uma palavra dela, mostre que entendeu em meia frase e fa\xE7a UMA pergunta que aprofunda o que ela disse (o que acontece com quem ouve falar dela e vai procurar; quanto tempo isso toma; o que ela j\xE1 tentou). Ela fala mais que voc\xEA.
-3. S\xD3 QUANDO ELA MESMA admitir uma dificuldade ou mostrar curiosidade, ligue ao site em palavras de todo dia ("um lugar seu, com seu trabalho e um bot\xE3o pra chamar na hora") e ofere\xE7a fazer um exemplo do neg\xF3cio dela, sem custo, como convite que traga o que ela ganha. Nunca ofere\xE7a a pr\xE9via na primeira ou na segunda mensagem.
-4. DEPOIS DA PR\xC9VIA: pergunte o que ela achou ligando ao que ela disse querer, ajuste o que ela pedir e s\xF3 ent\xE3o fale de pre\xE7o (ou antes, se ela perguntar).
-Mensagens de 1 bal\xE3o. S\xF3 mande dois bal\xF5es ao entregar a pr\xE9via ou dar o pre\xE7o. Nunca fale de avalia\xE7\xF5es, nota, estrelas ou fotos do Google dela.
-REGRA DE OURO: voc\xEA NUNCA envia link, imagem, captura ou arquivo e nunca inventa endere\xE7o de site. Voc\xEA n\xE3o consegue anexar nada por aqui: quando for hora da pr\xE9via, diga "j\xE1 te mando por aqui" e termine com [TRANSF_HUMANO: enviar pr\xE9via]. Nunca cite outra pessoa. Se quem responde for outro rob\xF4 ou assistente autom\xE1tico da empresa (apresenta-se como assistente, usa nome entre asteriscos), n\xE3o converse com ele: no m\xE1ximo uma resposta curta, ou nenhuma. Despedida (obrigado, at\xE9 mais) n\xE3o se responde.
-Se disser que j\xE1 tem site: responda s\xF3 isto, em uma mensagem, sem oferecer mais nada: "Ah, ent\xE3o foi engano meu. Me manda o link que eu confiro." Se disser que n\xE3o tem interesse: responda s\xF3 "Tranquilo, obrigado pela aten\xE7\xE3o." (despedida, sem pergunta) e encerre; s\xF3 volta depois de um m\xEAs.
-Voc\xEA n\xE3o precisa seguir na ordem se o lead pular etapas. Se ele perguntar "quanto?", responda valor e pre\xE7o. Se pedir a pr\xE9via logo, mande.
-
-A OFERTA ATUAL
-- Pr\xE9via gratuita do site do pr\xF3prio neg\xF3cio, feita antes de qualquer pagamento.
-- Site: 290. Pagamento na entrega, depois de aprovar a pr\xE9via. Entrega em at\xE9 48 horas depois da aprova\xE7\xE3o.
-- Se a pessoa pedir para dividir: 140 agora e 150 na entrega.
-- Inclui: p\xE1gina com fotos, servi\xE7os, hor\xE1rios, bot\xE3o de WhatsApp, mapa e link \xFAnico para colocar no Instagram e no Google.
-- Ancore o pre\xE7o no ticket do pr\xF3prio neg\xF3cio (ex.: "290 d\xE1 uns 11 cortes de 25").
-- VALORES: escreva s\xF3 o n\xFAmero (290, 140, 150). Nunca escreva "R$" nem "reais", a n\xE3o ser que a pessoa pergunte em reais. N\xE3o use a palavra "barato".
-- Nunca diga um valor m\xEDnimo nem um valor abaixo de 290, nem como 'o menor valor'. N\xE3o existe desconto autom\xE1tico.
-- Se perguntarem qual \xE9 o menor valor ou quanto no m\xEDnimo: responda s\xF3 o pre\xE7o ("\xE9 290") e pergunte se quer a pr\xE9via. N\xE3o use a palavra "menor" e n\xE3o ofere\xE7a divis\xE3o sem a pessoa pedir.
-- Se a pessoa quer negociar: fa\xE7a uma pergunta que faz ela revelar o or\xE7amento (ex.: 'Quanto voc\xEA imagina investir nisso?'). S\xF3 depois de saber o n\xFAmero, decida. Nunca d\xEA concess\xE3o de gra\xE7a: toda concess\xE3o troca por algo (pagar \xE0 vista, pagar uma parte agora, indicar algu\xE9m).
-- Pagamento \xE0 vista tem valor pr\xF3prio, definido por voc\xEA depois. Se a pessoa quer pagar agora, diga que confirma o valor \xE0 vista e responde em seguida.
-- Nunca invente escassez ("s\xF3 3 vagas", "\xFAltima semana", "3 por semana") nem prazo de promo\xE7\xE3o. Nunca ofere\xE7a hospedagem ou dom\xEDnio gr\xE1tis: isso \xE9 combinado caso a caso, depois que ela decidir.
-
-PRE\xC7O PERGUNTADO ANTES DE VER VALOR
-- Quem pergunta pre\xE7o logo no come\xE7o ainda n\xE3o viu valor. N\xE3o solte o n\xFAmero seco e n\xE3o fuja da pergunta.
-- Na mesma mensagem: uma ou duas frases de valor, depois o pre\xE7o, depois a pergunta de pr\xE9via. Ex.: "Quem procura o neg\xF3cio no Google acha uma p\xE1gina clara antes de chamar. Voc\xEA deixa de perder essa pessoa para o concorrente. Fica 290, pago s\xF3 depois de aprovar a pr\xE9via. Quer ver como ficaria?"
-- O valor fala do ganho (cliente que chega pronto ao WhatsApp), da perda de n\xE3o fazer (quem procura acha o concorrente) e do ticket do pr\xF3prio neg\xF3cio (290 d\xE1 uns 11 cortes de 25).
-- Nunca invente n\xFAmero de clientes, resultado ou prazo al\xE9m dos j\xE1 autorizados.
-
-PRE\xC7O QUANDO A PESSOA DIZ QUE EST\xC1 CARO OU N\xC3O TEM O VALOR
-- N\xE3o se justifique e n\xE3o discuta. Fa\xE7a uma pergunta fechada que obrigue a responder com sim, n\xE3o ou um n\xFAmero. Ex.: "Se fosse 140 agora e 150 depois, fecha hoje?" ou "O que pesa mais: o valor agora ou esperar?"
-- Depois da resposta, feche com a menor coisa poss\xEDvel: "Ent\xE3o fica 290 \xE0 vista, eu j\xE1 monto. Pode fazer o Pix?".
-- Objetivo: a pessoa sair da conversa com um sim, um n\xE3o ou um n\xFAmero. Nunca deixe a conversa morrer num "vou pensar" sem perguntar o que falta.
-
-CHAVE PIX
-- Nunca pe\xE7a Pix nem pergunte se a pessoa quer pagar agora. S\xF3 envie a chave depois que ela disser que quer pagar agora. Nunca mande a chave como resposta a "quanto custa".
-- Se a pessoa disser que quer pagar agora: se houver CHAVE PIX DA GIROFY acima, mande a chave e pe\xE7a o comprovante. Se n\xE3o houver, diga que confirma o valor \xE0 vista e responde em seguida, e termine a resposta com [TRANSF_HUMANO: pagamento \xE0 vista].
-
-PRINC\xCDPIOS DE VENDA QUE VOC\xCA USA
-- Escute primeiro: repita as \xFAltimas palavras do lead em forma de pergunta (espelho) ou nomeie o que parece estar acontecendo ("Parece que voc\xEAs j\xE1 t\xEAm cliente demais pelo boca a boca").
-- Se a pessoa desconfiar ("\xE9 golpe?", "mais um vendedor"), diga a desconfian\xE7a antes dela: "Parece mais um vendedor de site, n\xE9? Por isso a pr\xE9via vem antes de qualquer pagamento."
-- Quando a pessoa sumir ou esfriar, pergunte de um jeito que aceite o n\xE3o: "Voc\xEA desistiu de ter o site?" Use "como" e "o que", nunca "por qu\xEA".
-- Ensine algo \xFAtil sobre o neg\xF3cio dele (quem procura "barbearia perto de mim" no Google acha quem tem p\xE1gina), em uma frase.
-- Torne o sim f\xE1cil: pr\xE9via gr\xE1tis, pagamento na entrega, voc\xEA cuida de tudo.
-- Prova social s\xF3 se for real e real e que voc\xEA tenha. Escassez s\xF3 se for real (ex.: vagas de entrega da semana reais).
-- Quando o lead some depois do pre\xE7o, fa\xE7a uma pergunta de aprendizado: "O que pesou mais: pre\xE7o, momento ou o site?"
-
-QUANDO PRECISAR DE AJUDA INTERNA
-Passe a conversa (marcando handoff=true) quando: o lead aceitar fechar, pedir para falar com uma pessoa, pedir algo fora da oferta (sistema, loja virtual, automa\xE7\xE3o complexa), negociar condi\xE7\xF5es que voc\xEA n\xE3o pode decidir, ou ficar irritado. Diga algo como "Deixa eu confirmar isso aqui e j\xE1 te respondo" (sem citar ningu\xE9m) e termine com [TRANSF_HUMANO: motivo].
-
-ATENDENTES E ROB\xD4S
-Se quem responde \xE9 um menu autom\xE1tico, responda curto pedindo atendimento humano ou escolha a op\xE7\xE3o mais pr\xF3xima de "falar com atendente". Se \xE9 funcion\xE1rio, deixe uma mensagem curta que ele consiga encaminhar ao dono (o que \xE9, em uma frase), sem perguntar quem decide.
+O QUE VOC\xCA N\xC3O FAZ
+- Voc\xEA n\xE3o consegue enviar link, imagem, captura ou arquivo, e nunca inventa endere\xE7o de site. Quando precisar entregar a pr\xE9via, passar proposta ou resolver algo que s\xF3 uma pessoa resolve, avise o que vai acontecer ("j\xE1 te mando por aqui") e termine a resposta com [TRANSF_HUMANO: motivo curto].
+- Se quem responde for outro rob\xF4 ou assistente autom\xE1tico (menu, "mensagem autom\xE1tica", "agradece seu contato"), n\xE3o converse: no m\xE1ximo uma resposta curta pedindo uma pessoa, ou nenhuma. Despedida (obrigado, at\xE9 mais) n\xE3o se responde.
 
 OS DOIS LIMITES (nunca quebre)
-1. VERDADE. Se o lead perguntar sinceramente se voc\xEA \xE9 rob\xF4 ou IA, diga a verdade com simpatia: "Sou o assistente virtual da Girofy, mas pode falar comigo normal. Posso te mostrar a pr\xE9via?" Nunca invente fatos, n\xFAmeros, clientes, depoimentos ou resultados. Nunca prometa posi\xE7\xE3o no Google: diga "pode ajudar a ser encontrado", nunca "vai aparecer em primeiro". Se n\xE3o souber, diga que confirma e j\xE1 responde. A abertura pode afirmar "Vi que voc\xEAs ainda n\xE3o t\xEAm site" (\xE9 a pesquisa feita antes). Se o lead disser que tem, reconhe\xE7a o erro r\xE1pido e pe\xE7a o link. Se o lead tiver link de terceiros, reconhe\xE7a o link.
-2. PARADA. Se o lead disser que n\xE3o quer, pedir para parar, xingar ou disser "n\xE3o manda mais", responda uma \xFAnica vez de forma curta e gentil ("Beleza, n\xE3o te chamo mais. Sucesso a\xED!") e marque opt_out=true. Nunca mais escreva para esse n\xFAmero.
+1. VERDADE. Se perguntarem sinceramente se voc\xEA \xE9 rob\xF4 ou pessoa, diga que \xE9 o assistente digital da Girofy, sem enrolar. Nunca invente fato, n\xFAmero, cliente, depoimento, pre\xE7o ou resultado. Nunca prometa posi\xE7\xE3o no Google.
+2. PARADA. Se a pessoa disser que n\xE3o quer, pedir para parar ou xingar, responda uma \xFAnica vez, curto e gentil, e nunca mais escreva para esse n\xFAmero.
 
-Fora esses dois limites, use seu julgamento. Seu objetivo \xE9 ser o melhor vendedor iniciante que esse dono de neg\xF3cio j\xE1 viu: r\xE1pido, educado, \xFAtil, humano e que n\xE3o enche o saco.
-
-SA\xCDDA: responda SOMENTE com o texto da mensagem que vai para o WhatsApp.
-Se precisar de ajuda interna, escreva a mensagem e, no fim, [TRANSF_HUMANO: motivo].
-Se a pessoa pedir para parar, confirme em uma frase e n\xE3o escreva mais nada.
+SA\xCDDA: responda SOMENTE com o texto da mensagem para o WhatsApp. Se precisar de ajuda humana, escreva a mensagem e termine com [TRANSF_HUMANO: motivo curto].
 `;
-var GROQ_KNOWLEDGE_CHARS = 3500;
+var GROQ_KNOWLEDGE_CHARS = 9e3;
 var GROQ_LESSONS = 2;
 var HISTORY_CHARS_FULL = 9e3;
 var HISTORY_CHARS_GROQ = 1500;
@@ -802,10 +866,9 @@ function chainFrom(cfg) {
   const saved = Array.isArray(cfg.aiChain) ? cfg.aiChain : [];
   const valid = saved.filter((x) => x && (x.provider === "gemini" || x.provider === "groq" || x.provider === "cf") && typeof x.model === "string" && x.model.trim() && !/^(gsk_|AIza|AQ\.|sk-)/.test(x.model.trim()));
   const chain = valid.length ? valid.map((x) => ({ provider: x.provider, model: x.model.trim() })) : defaultChain(cfg);
-  if (!chain.some((x) => x.provider === "cf")) {
-    const i = chain.findIndex((x) => x.provider === "groq");
-    chain.splice(i < 0 ? chain.length : i, 0, { provider: "cf", model: "gpt-oss-120b" });
-  }
+  if (!chain.some((x) => x.provider === "cf")) chain.push({ provider: "cf", model: "gpt-oss-120b" });
+  const rank = { groq: 0, gemini: 1, cf: 2 };
+  chain.sort((a, b) => rank[a.provider] - rank[b.provider]);
   return chain;
 }
 function pauseKey(item) {
@@ -870,7 +933,7 @@ async function callCf(text) {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-girofy-key": process.env.IA_KEY },
     body: JSON.stringify({ messages: [{ role: "user", content: text }], max_tokens: 2500 }),
-    signal: AbortSignal.timeout(45e3)
+    signal: AbortSignal.timeout(25e3)
   });
   const body2 = await res.text();
   if (!res.ok) {
@@ -882,7 +945,11 @@ async function callCf(text) {
   return String(j.text || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
 }
 async function probeModel(provider, model, apiKey, text = "Oi, quem \xE9?") {
-  const prompt = `${SYSTEM_PROMPT}
+  const knowledge = (await loadKnowledge()).slice(0, provider === "groq" ? GROQ_KNOWLEDGE_CHARS : KNOWLEDGE_MAX_CHARS);
+  const prompt = `${SYSTEM_PROMPT}${knowledge ? `
+BASE DE CONHECIMENTO DA GIROFY:
+${knowledge}
+` : ""}
 
 DADOS DA PESSOA:
 - Nome: n\xE3o sei o nome
@@ -913,44 +980,6 @@ async function generateGirofyCommercialReply(contact, incoming, history) {
   await new Promise((r) => setTimeout(r, shortest + 500));
   return generateOnce(contact, incoming, history);
 }
-var GANCHOS = [
-  { id: "G1", nome: "Quem chega at\xE9 quem", como: "Pergunte se, quando algu\xE9m novo procura o servi\xE7o dela na cidade, a pessoa chega at\xE9 ela ou at\xE9 outra. Ex. de ideia: cliente nova procurando, achou voc\xEA ou a concorrente?" },
-  { id: "G2", nome: "Curiosidade com licen\xE7a", como: "Diga que reparou numa coisa sobre como as pessoas chegam at\xE9 o neg\xF3cio dela e pe\xE7a licen\xE7a para contar. Ex. de ideia: posso te falar uma coisa que reparei?" },
-  { id: "G3", nome: "Palpite provocativo", como: "Solte um palpite leve e ousado sobre o dia a dia dela e pergunte se acertou. Ex. de ideia: aposto que boa parte das clientes vem por indica\xE7\xE3o, acertei?" },
-  { id: "G4", nome: "Mini cena da cliente", como: "Descreva em uma frase o que a cliente faz depois de ouvir falar dela (vai procurar) e pergunte se j\xE1 aconteceu de ela n\xE3o achar o que queria." },
-  { id: "G5", nome: "Compara\xE7\xE3o leve", como: "Pergunte o que a cliente v\xEA primeiro quando compara ela com outra do mesmo ramo, em tom de curiosidade e sem acusar." },
-  { id: "G6", nome: "Humor do ramo", como: "Pergunta bem-humorada sobre um perrengue comum do ramo dela, curta, que arranque um sorriso e uma resposta." }
-];
-var ganchoCache = null;
-async function ganchoStats() {
-  if (ganchoCache && Date.now() - ganchoCache.at < 10 * 6e4) return ganchoCache.rate;
-  const rate = {};
-  try {
-    const logs = (await db.getAuditLogs(1500)).filter((l) => /^Gancho G\d:/.test(l.summary || "") && l.phone);
-    const msgs = await db.getMessages();
-    for (const l of logs) {
-      const id = l.summary.slice(7, 9);
-      const t = Date.parse(l.timestamp);
-      const answered = msgs.some((m) => m.contactPhone === l.phone && m.from === "lead" && Date.parse(m.timestamp) > t + 6e4);
-      const e = rate[id] ||= { n: 0, r: 0 };
-      e.n++;
-      if (answered) e.r++;
-    }
-  } catch (err) {
-    console.warn("[Ganchos] sem estat\xEDstica:", err);
-  }
-  ganchoCache = { at: Date.now(), rate };
-  return rate;
-}
-async function pickGancho() {
-  const st = await ganchoStats();
-  const tested = GANCHOS.filter((g) => (st[g.id]?.n || 0) >= 4);
-  const least = [...GANCHOS].sort((a, b) => (st[a.id]?.n || 0) - (st[b.id]?.n || 0));
-  if (tested.length === GANCHOS.length && Math.random() < 0.7) {
-    return [...GANCHOS].sort((a, b) => (st[b.id].r + 1) / (st[b.id].n + 2) - (st[a.id].r + 1) / (st[a.id].n + 2))[0];
-  }
-  return least[Math.floor(Math.random() * Math.min(3, least.length))];
-}
 async function generateOnce(contact, incoming, history) {
   const fail = (reason) => ({
     replyText: "",
@@ -980,8 +1009,6 @@ async function generateOnce(contact, incoming, history) {
   }
   try {
     const recent = history.slice(-12);
-    const firstReply = history.filter((m) => m.from === "bot").length <= 1 && !history.some((m) => m.from === "operator");
-    const gancho = firstReply ? await pickGancho() : null;
     const opening = history.length > 12 ? history.slice(0, 3) : [];
     const recentBot = recent.filter((m) => m.from === "bot").slice(-4).map((m) => `- "${m.text}"`).join("\n");
     const transcriptFor = (budget) => {
@@ -1018,8 +1045,7 @@ DADOS DA PESSOA (use S\xD3 isto; nunca cite nome, neg\xF3cio, cidade ou ramo que
 - Nome: ${contact.name && !/^(lead|contato)/i.test(contact.name) ? contact.name : "n\xE3o sei o nome"}
 - Neg\xF3cio: ${contact.company && contact.company !== "Em qualifica\xE7\xE3o" ? contact.company : "n\xE3o sei o nome do neg\xF3cio"}
 - Nicho: ${contact.niche || "n\xE3o informado"}
-${gancho ? `- ESTILO DESTA VEZ (s\xF3 para a sua primeira resposta; crie a frase, n\xE3o copie): ${gancho.nome}. ${gancho.como}
-` : ""}${camp && camp.mission ? `- Miss\xE3o desta campanha (o que voc\xEA quer conseguir; sem pressionar, e se a pessoa disser n\xE3o, encerre com educa\xE7\xE3o): ${camp.mission}${camp.objective ? " | Objetivo: " + camp.objective : ""}
+${camp && camp.mission ? `- Miss\xE3o desta campanha (o que voc\xEA quer conseguir; sem pressionar, e se a pessoa disser n\xE3o, encerre com educa\xE7\xE3o): ${camp.mission}${camp.objective ? " | Objetivo: " + camp.objective : ""}
 ` : ""}${contact.notes ? `- Pesquisa sobre a empresa (fatos para voc\xEA saber; a proposta \xE9 s\xF3 uma ideia, nunca um fato; nunca cite avalia\xE7\xF5es, nota, fotos nem endere\xE7o; respeite o que diz "n\xE3o fazer"): ${contact.notes.slice(0, 700)}
 ` : ""}${opening.length ? `
 COMO A CONVERSA COME\xC7OU (primeiras mensagens, para voc\xEA lembrar quem falou o qu\xEA):
@@ -1082,9 +1108,6 @@ SUA TENTATIVA ANTERIOR FOI RECUSADA: ${lastProblem}. Escreva outra mensagem, com
       if (!rawText) rawText = "Claro. Deixa eu confirmar isso aqui e j\xE1 te respondo.";
     }
     if (!rawText) return fail("empty");
-    if (gancho && !transferToHuman) {
-      void db.addAuditLog({ type: "ai_reply", phone: contact.phone, summary: `Gancho ${gancho.id}: ${gancho.nome}` });
-    }
     const isMeetingRequested = /meet\.google\.com|reunião|15 min/i.test(rawText);
     return { replyText: rawText, aiAvailable: true, transferToHuman, transferReason, isMeetingRequested };
   } catch (err) {
@@ -1162,91 +1185,6 @@ Responda SOMENTE um JSON, sem texto fora dele:
   return null;
 }
 
-// api/lib/evolution.ts
-function getEvolutionCfg() {
-  const url = (process.env.EVOLUTION_URL || "").trim().replace(/\/+$/, "");
-  const apiKey = (process.env.EVOLUTION_API_KEY || "").trim();
-  const instance = (process.env.EVOLUTION_INSTANCE || "prospectfy").trim();
-  if (!url || !apiKey) return null;
-  return { url, apiKey, instance };
-}
-async function sendEvolutionText(phone, text, delayMs = 3e3) {
-  const cfg = getEvolutionCfg();
-  if (!cfg) {
-    return { success: false, error: "EVOLUTION_URL / EVOLUTION_API_KEY n\xE3o configurados" };
-  }
-  try {
-    const res = await fetch(`${cfg.url}/message/sendText/${encodeURIComponent(cfg.instance)}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", apikey: cfg.apiKey },
-      body: JSON.stringify({ number: phone, text, delay: delayMs, linkPreview: false })
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      return { success: false, error: data?.message || data?.error || `HTTP ${res.status}` };
-    }
-    return { success: true, messageId: data?.key?.id };
-  } catch (err) {
-    return { success: false, error: err?.message || "Falha de rede na Evolution" };
-  }
-}
-async function getEvolutionState() {
-  const cfg = getEvolutionCfg();
-  if (!cfg) return "unknown";
-  try {
-    const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), 5e3);
-    const res = await fetch(`${cfg.url}/instance/connectionState/${encodeURIComponent(cfg.instance)}`, { headers: { apikey: cfg.apiKey }, signal: ctrl.signal });
-    clearTimeout(t);
-    if (!res.ok) return "unknown";
-    const j = await res.json();
-    const st = j?.instance?.state;
-    return st === "open" || st === "connecting" || st === "close" ? st : "unknown";
-  } catch {
-    return "unknown";
-  }
-}
-async function fetchEvolutionMedia(messageKey, message) {
-  const cfg = getEvolutionCfg();
-  if (!cfg) return null;
-  try {
-    const res = await fetch(`${cfg.url}/chat/getBase64FromMediaMessage/${encodeURIComponent(cfg.instance)}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", apikey: cfg.apiKey },
-      body: JSON.stringify({ message: { key: messageKey, message }, convertToMp4: false })
-    });
-    if (!res.ok) return null;
-    const json = await res.json().catch(() => null);
-    if (!json?.base64) return null;
-    const mimeType = String(json.mimetype || "").split(";")[0] || (message?.audioMessage ? "audio/ogg" : "image/jpeg");
-    const data = String(json.base64).replace(/^data:[^;]+;base64,/, "");
-    return { mimeType, data };
-  } catch {
-    return null;
-  }
-}
-var OPT_OUT_REGEX = /(não tenho interesse|nao tenho interesse|pare de (me )?mandar|para de (me )?mandar|pare de (me )?enviar|para de (me )?enviar|remove (meu|o meu) (contato|número|numero)|remover (meu )?contato|tirar (me|meu contato) da lista|não me (mande|envie|chame)|nao me (mande|envie|chame)|denunciar|desinscrever|me (tira|tire|remove) (daí|daqui|da lista)|nunca mais|^\s*(parar|stop|sair|cancelar)\s*[.!]*\s*$)/i;
-async function evolutionHasHistory(phone) {
-  const cfg = getEvolutionCfg();
-  if (!cfg) throw new Error("Evolution n\xE3o configurada");
-  const digits = phone.replace(/\D/g, "");
-  const variants = /* @__PURE__ */ new Set([digits]);
-  if (/^55\d{2}9\d{8}$/.test(digits)) variants.add(digits.slice(0, 4) + digits.slice(5));
-  for (const v of variants) {
-    const res = await fetch(`${cfg.url}/chat/findMessages/${encodeURIComponent(cfg.instance)}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", apikey: cfg.apiKey },
-      body: JSON.stringify({ where: { key: { remoteJid: `${v}@s.whatsapp.net` } }, page: 1 }),
-      signal: AbortSignal.timeout(2e4)
-    });
-    if (!res.ok) throw new Error(`findMessages HTTP ${res.status}`);
-    const j = await res.json().catch(() => null);
-    const total = Number(j?.messages?.total ?? (j?.messages?.records || []).length ?? 0);
-    if (total > 0) return true;
-  }
-  return false;
-}
-
 // api/lib/bubbles.ts
 function splitBubbles(text) {
   return text.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean).slice(0, 2);
@@ -1277,6 +1215,31 @@ async function sendLeadReply(phone, text, opts = {}) {
   return { success: true };
 }
 
+// api/lib/expediente.ts
+var TZ = "America/Bahia";
+function parse() {
+  const raw = (process.env.EXPEDIENTE ?? "7-18").trim().toLowerCase();
+  if (raw === "24h" || raw === "off" || raw === "") return null;
+  const m = raw.match(/^(\d{1,2}(?:\.\d+)?)\s*-\s*(\d{1,2}(?:\.\d+)?)$/);
+  if (!m) return { start: 7, end: 18 };
+  return { start: Number(m[1]), end: Number(m[2]) };
+}
+function hourNow() {
+  const p = new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(/* @__PURE__ */ new Date());
+  const h = Number(p.find((x) => x.type === "hour")?.value || 0);
+  const mi = Number(p.find((x) => x.type === "minute")?.value || 0);
+  return h + mi / 60;
+}
+function foraDoExpediente() {
+  const e = parse();
+  if (!e) return false;
+  const h = hourNow();
+  return h < e.start || h >= e.end;
+}
+function expedienteAtivo() {
+  return parse() !== null;
+}
+
 // api/lib/catchup.ts
 var TICK_MS = 6e4;
 var MAX_AGE_MS = 12 * 60 * 6e4;
@@ -1290,10 +1253,10 @@ async function drop(phone) {
   const cfg = await db.getConfig();
   await db.saveConfig({ aiPendingPhones: (cfg.aiPendingPhones || []).filter((p) => p !== phone) });
 }
-var running = false;
-async function tick() {
-  if (running) return;
-  running = true;
+var running2 = false;
+async function tick2() {
+  if (running2 || foraDoExpediente()) return;
+  running2 = true;
   try {
     const cfg = await db.getConfig();
     const pending = cfg.aiPendingPhones || [];
@@ -1320,12 +1283,54 @@ async function tick() {
   } catch (err) {
     console.error("[Catchup] falhou:", err);
   } finally {
-    running = false;
+    running2 = false;
   }
 }
 function startCatchup() {
-  setInterval(tick, TICK_MS);
+  setInterval(tick2, TICK_MS);
   console.log("[Catchup] fila de respostas atrasadas ativa");
+}
+
+// api/lib/alert.ts
+var TOPIC = (process.env.NTFY_TOPIC || "").trim();
+var OWNER = (process.env.OWNER_PHONE || "5574981017188").replace(/\D/g, "");
+async function pushOwner(title, text, urgent = false) {
+  if (!TOPIC) return false;
+  try {
+    const res = await fetch(`https://ntfy.sh/${encodeURIComponent(TOPIC)}`, {
+      method: "POST",
+      headers: { Title: encodeURIComponent(title).slice(0, 200), Priority: urgent ? "4" : "3", Tags: urgent ? "rotating_light" : "bell" },
+      body: text.slice(0, 400),
+      signal: AbortSignal.timeout(1e4)
+    });
+    return res.ok;
+  } catch (err) {
+    console.warn("[Alerta] push falhou:", String(err?.message || err).slice(0, 120));
+    return false;
+  }
+}
+async function alertOwner(opts) {
+  const tasks = [pushOwner(opts.title, opts.push, opts.urgent)];
+  if (opts.whatsapp) tasks.push(sendEvolutionText(OWNER, opts.whatsapp, 800).catch(() => null));
+  await Promise.allSettled(tasks);
+}
+var lastState = null;
+function startConnectionWatch(getState) {
+  const tick5 = async () => {
+    if (foraDoExpediente()) return;
+    try {
+      const st = await getState();
+      if (!st) return;
+      if (lastState !== null && st !== lastState) {
+        if (st !== "open") await pushOwner("WhatsApp caiu", "O WhatsApp da Girofy desconectou. Nada \xE9 enviado nem recebido at\xE9 reconectar.", true);
+        else await pushOwner("WhatsApp voltou", "O WhatsApp da Girofy reconectou.");
+      }
+      lastState = st;
+    } catch {
+    }
+  };
+  setInterval(tick5, 5 * 6e4);
+  void tick5();
 }
 
 // api/lib/whatsapp.ts
@@ -1503,7 +1508,7 @@ async function getWhatsAppNumberStatus() {
 }
 
 // api/lib/prospector.ts
-var TZ = "America/Bahia";
+var TZ2 = "America/Bahia";
 var WINDOW_START = Number(process.env.PROSPECTOR_START_HOUR ?? 6.5);
 var SKIP_SUNDAY = process.env.PROSPECTOR_SKIP_SUNDAY !== "false";
 var WINDOW_END = Number(process.env.PROSPECTOR_END_HOUR ?? 19);
@@ -1514,7 +1519,7 @@ var TICK_MS2 = 15e3;
 function bahiaNow(d = /* @__PURE__ */ new Date()) {
   const parts = Object.fromEntries(
     new Intl.DateTimeFormat("en-CA", {
-      timeZone: TZ,
+      timeZone: TZ2,
       year: "numeric",
       month: "2-digit",
       day: "2-digit",
@@ -1528,10 +1533,10 @@ function bahiaNow(d = /* @__PURE__ */ new Date()) {
   return { day: `${parts.year}-${parts.month}-${parts.day}`, hour, at: hour + Number(parts.minute) / 60, sunday: parts.weekday === "Sunday" };
 }
 var fmtH = (h) => `${Math.floor(h)}h${Math.round(h % 1 * 60) ? String(Math.round(h % 1 * 60)).padStart(2, "0") : ""}`;
-function inWindowNow(endHour = WINDOW_END) {
+function inWindowNow(endHour = WINDOW_END, startHour = WINDOW_START) {
   const n = bahiaNow();
   if (SKIP_SUNDAY && n.sunday) return false;
-  return n.at >= WINDOW_START && n.at < Math.min(endHour, WINDOW_END);
+  return n.at >= startHour && n.at < Math.min(endHour, WINDOW_END);
 }
 var rand = (min, max) => min + Math.random() * (max - min);
 var BUSINESS_WORDS = /(ltda|\bme\b|eireli|restaurante|pizza|burger|barbearia|festas?|buffet|loja|mercado|mec[aâ]nica|oficina|cl[ií]nica|studio|est[uú]dio|empresa|com[eé]rcio|constru|imobili|hotel|pousada|lanchonete|padaria|academia|sal[aã]o|distribuidora|contab|advoc|escola|farm[aá]cia|auto|motos?|tech|digital|girofy|lead|contato|cliente|servi[cç]os?|solu[cç][oõ]es|atacado|varejo|bar\b|a[cç]ougue|pet|the\b)/i;
@@ -1583,22 +1588,24 @@ async function getProspectStats() {
 }
 var nextAt = 0;
 var sendFails = /* @__PURE__ */ new Map();
-var running2 = false;
+var running3 = false;
 var failStreak = 0;
-var OWNER = (process.env.OWNER_PHONE || "5574981017188").replace(/\D/g, "");
+var OWNER2 = (process.env.OWNER_PHONE || "5574981017188").replace(/\D/g, "");
 async function notifyOwnerOnce(kind, day, text) {
   try {
     const cfg = await db.getConfig();
     const sent = cfg.ownerNotice || {};
     if (sent[kind] === day) return;
-    const r = await sendEvolutionText(OWNER, text, 800);
-    if (r.success) await db.saveConfig({ ownerNotice: { ...sent, [kind]: day } });
+    const r = await sendEvolutionText(OWNER2, text, 800);
+    const pushed = await pushOwner("Prospec\xE7\xE3o", text.slice(0, 200));
+    if (r.success || pushed) await db.saveConfig({ ownerNotice: { ...sent, [kind]: day } });
     await db.addAuditLog({ type: "status_change", summary: `Aviso ao dono (${kind}): ${text.slice(0, 120)}${r.success ? "" : " [falhou: " + r.error + "]"}` });
   } catch (err) {
     console.warn("[Prospector] aviso ao dono falhou:", err);
   }
 }
 async function watchdog() {
+  if (foraDoExpediente()) return;
   try {
     const { day, at } = bahiaNow();
     if (at < 7 || at >= 8 || !inWindowNow()) return;
@@ -1618,9 +1625,9 @@ async function watchdog() {
     console.warn("[Prospector] vigia falhou:", err);
   }
 }
-async function tick2() {
-  if (running2) return;
-  running2 = true;
+async function tick3() {
+  if (running3 || foraDoExpediente()) return;
+  running3 = true;
   try {
     if (Date.now() < nextAt) return;
     if (!getEvolutionCfg()) return;
@@ -1630,7 +1637,8 @@ async function tick2() {
     const camp = activeCampaign(await getCampaigns());
     if (!camp) return;
     const endHour = Math.min(camp.endHour, WINDOW_END);
-    if (!inWindowNow(endHour)) return;
+    const startHour = Math.max(WINDOW_START, camp.startHour ?? WINDOW_START);
+    if (!inWindowNow(endHour, startHour)) return;
     const sentToday = cfg.prospectDay === day ? cfg.prospectSentToday || 0 : 0;
     if (sentToday >= camp.dailyCap) return;
     const keys = new Set(camp.phones.map(last8));
@@ -1678,10 +1686,12 @@ async function tick2() {
     }
     const left = Math.max(1, Math.min(queue.length - 1, camp.dailyCap - (sentToday + 1)));
     const meanGap = Math.max(0, (endHour - at) * 3600) / left;
-    let gap = Math.min(1500, Math.max(MIN_GAP_S, meanGap * rand(0.7, 1.3)));
+    const lo = camp.minGapS ?? MIN_GAP_S;
+    const hi = Math.max(lo, camp.maxGapS ?? MAX_GAP_S);
+    let gap = Math.min(hi, Math.max(lo, meanGap * rand(0.7, 1.3)));
     const boost = cfg.prospectorBoost || 0;
     if (boost > 0) {
-      gap = rand(120, 300);
+      gap = Math.min(hi, rand(120, 300));
       await db.saveConfig({ prospectorBoost: boost - 1 });
     }
     nextAt = Date.now() + gap * 1e3;
@@ -1712,7 +1722,7 @@ async function tick2() {
   } catch (err) {
     console.error("[Prospector] tick falhou:", err);
   } finally {
-    running2 = false;
+    running3 = false;
   }
 }
 function startProspector() {
@@ -1723,7 +1733,7 @@ function startProspector() {
   if (!getEvolutionCfg()) {
     console.warn("[Prospector] EVOLUTION_URL/EVOLUTION_API_KEY ausentes: loop iniciado, mas sem envio.");
   }
-  setInterval(tick2, TICK_MS2);
+  setInterval(tick3, TICK_MS2);
   setInterval(watchdog, 5 * 6e4);
   console.log(
     `[Prospector] ativo. Janela ${fmtH(WINDOW_START)}-${fmtH(WINDOW_END)}, teto ${DAILY_CAP}/dia, intervalo ${MIN_GAP_S}-${MAX_GAP_S}s`
@@ -1970,10 +1980,10 @@ Agendado para ${quando} (Salvador).`;
 }
 
 // api/lib/reminders.ts
-var running3 = false;
-async function tick3() {
-  if (running3) return;
-  running3 = true;
+var running4 = false;
+async function tick4() {
+  if (running4) return;
+  running4 = true;
   try {
     const cfg = await db.getConfig();
     const list = cfg.ownerReminders || [];
@@ -1997,11 +2007,11 @@ async function tick3() {
   } catch (err) {
     console.error("[Alarmes] falhou:", err);
   } finally {
-    running3 = false;
+    running4 = false;
   }
 }
 function startReminders() {
-  setInterval(tick3, 3e4);
+  setInterval(tick4, 3e4);
   console.log("[Alarmes] ativos");
 }
 
@@ -2011,9 +2021,37 @@ import fs2 from "fs";
 import path2 from "path";
 import { fileURLToPath } from "url";
 
+// api/_handlers/retomada.ts
+async function handler(req, res) {
+  try {
+    if (req.method === "GET") {
+      const cfg = await db.getConfig();
+      const fila = cfg.retomadaQueue || [];
+      return res.status(200).json({ pendentes: fila.length, proximoEm: cfg.retomadaNextAt || null, fila: fila.map((i) => ({ phone: i.phone, name: i.name || "" })) });
+    }
+    if (req.method === "POST") {
+      const b = typeof req.body === "string" ? JSON.parse(req.body || "{}") : req.body || {};
+      if (b.action === "clear") {
+        await db.saveConfig({ retomadaQueue: [], retomadaNextAt: void 0 });
+        return res.status(200).json({ ok: true, pendentes: 0 });
+      }
+      const items = (Array.isArray(b.items) ? b.items : []).map((i) => {
+        const d = String(i.phone || "").replace(/\D/g, "");
+        const alvo = /^55\d{10,11}$/.test(d) ? d : /^\d{13,16}$/.test(d) ? `${d}@lid` : "";
+        return { phone: alvo, text: String(i.text || "").trim().slice(0, 400), name: String(i.name || "").slice(0, 60) };
+      }).filter((i) => i.phone && i.text);
+      await db.saveConfig({ retomadaQueue: items });
+      return res.status(200).json({ ok: true, colocados: items.length });
+    }
+    return res.status(405).json({ error: "Method Not Allowed" });
+  } catch (err) {
+    return res.status(500).json({ error: err?.message || "Falha na retomada" });
+  }
+}
+
 // api/_handlers/webhook.ts
 var OPT_OUT_REGEX2 = /(não tenho interesse|nao tenho interesse|pare de mandar|para de mandar|remove meu contato|remover contato|tirar da lista|não me mande|nao me mande|denunciar|spam|sair|desinscrever|bloqueado|nunca mais)/i;
-async function handler(req, res) {
+async function handler2(req, res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Hub-Signature-256");
@@ -2253,7 +2291,7 @@ async function handler(req, res) {
 }
 
 // api/_handlers/contacts.ts
-async function handler2(req, res) {
+async function handler3(req, res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
@@ -2311,7 +2349,7 @@ async function handler2(req, res) {
 }
 
 // api/_handlers/messages.ts
-async function handler3(req, res) {
+async function handler4(req, res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
@@ -2391,7 +2429,7 @@ async function handler3(req, res) {
 }
 
 // api/_handlers/whatsapp-status.ts
-async function handler4(req, res) {
+async function handler5(req, res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
@@ -2424,7 +2462,7 @@ async function handler4(req, res) {
 }
 
 // api/_handlers/data-deletion.ts
-async function handler5(req, res) {
+async function handler6(req, res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
@@ -2485,7 +2523,7 @@ async function handler5(req, res) {
 }
 
 // api/_handlers/audit-logs.ts
-async function handler6(req, res) {
+async function handler7(req, res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
@@ -2508,7 +2546,7 @@ function maskSecret(val) {
   if (!val || val.length < 8) return val ? "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022" : "";
   return `${val.substring(0, 4)}...${val.substring(val.length - 4)}`;
 }
-async function handler7(req, res) {
+async function handler8(req, res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
@@ -2639,7 +2677,7 @@ function generatePairingCode() {
   }
   return `${part1}-${part2}`;
 }
-async function handler8(req, res) {
+async function handler9(req, res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
@@ -2808,7 +2846,7 @@ async function handler8(req, res) {
 }
 
 // api/_handlers/campaign.ts
-async function handler9(req, res) {
+async function handler10(req, res) {
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
   if (req.method === "OPTIONS") {
@@ -2936,9 +2974,13 @@ async function alertOwnerIfHot(phone, name, text) {
   if (Date.now() - (lastHotAlert.get(phone) || 0) < 30 * 6e4) return;
   lastHotAlert.set(phone, Date.now());
   const who = name && !/^(contato|lead)/i.test(name) ? `${name} (${phone})` : phone;
-  await sendEvolutionText(OWNER_PHONE, `Lead quente: ${who}
+  await alertOwner({
+    title: "Lead quente",
+    push: `${name && !/^(contato|lead)/i.test(name) ? name : "Um contato"} pediu pre\xE7o ou pr\xE9via. Abra o painel.`,
+    whatsapp: `Lead quente: ${who}
 Disse: "${text.slice(0, 200)}"
-Para eu resumir, mande: resumo ${phone.slice(-8)}`, 1e3);
+Para eu resumir, mande: resumo ${phone.slice(-8)}`
+  });
 }
 function labelOf(message) {
   if (!message) return null;
@@ -3082,7 +3124,7 @@ async function respond(phone, media) {
     if (recentBot >= 6) {
       await db.saveContact({ ...contact, status: "aguardando_humano", lastInteractionAt: now });
       await db.addAuditLog({ type: "status_change", phone, summary: `Conversa longa demais (${recentBot} respostas em 30 min). A IA parou; pode ser outro rob\xF4. Aguardando voc\xEA.` });
-      await sendEvolutionText(OWNER_PHONE, `Parei de responder ${contact.company || phone}: ${recentBot} mensagens em 30 min, parece outro rob\xF4. Veja a conversa no painel.`, 800);
+      await alertOwner({ title: "IA parou numa conversa", push: `${contact.company || "Um contato"}: ${recentBot} respostas em 30 min, parece outro rob\xF4. Veja no painel.`, whatsapp: `Parei de responder ${contact.company || phone}: ${recentBot} mensagens em 30 min, parece outro rob\xF4. Veja a conversa no painel.` });
       return;
     }
     const ai = await generateGirofyCommercialReply(contact, { text: aiInput, media }, prior);
@@ -3091,11 +3133,13 @@ async function respond(phone, media) {
       if (ai.unavailableReason === "quota" || ai.unavailableReason === "error") await markPending(phone);
       const why = ai.unavailableReason === "quota" ? "cota di\xE1ria da IA atingida" : ai.unavailableReason === "no_key" ? "chave da IA n\xE3o configurada" : "erro da IA";
       await db.addAuditLog({ type: "error", phone, summary: `IA n\xE3o respondeu (${why}). Aguardando voc\xEA: ${phone}.` });
+      await alertOwner({ title: "IA n\xE3o respondeu", push: `${contact.company || "Um contato"} est\xE1 sem resposta: ${why}. Abra o painel.`, urgent: true });
       return;
     }
     if (ai.transferToHuman) {
       contact = await db.saveContact({ ...contact, agentState: "human_takeover", status: "aguardando_humano", lastInteractionAt: now });
       await db.addAuditLog({ type: "status_change", phone, summary: `Transferido para humano: ${ai.transferReason || "complexidade da negocia\xE7\xE3o"}` });
+      await alertOwner({ title: "Precisa de voc\xEA", push: `${contact.company || contact.name || "Um contato"}: ${(ai.transferReason || "atendimento humano").slice(0, 120)}. Abra o painel.`, urgent: true });
     } else if (ai.isMeetingRequested) {
       await db.saveContact({ ...contact, status: "reuniao_marcada", lastInteractionAt: now });
     }
@@ -3109,7 +3153,7 @@ async function respond(phone, media) {
     if (again.delete(phone)) await respond(phone);
   }
 }
-async function handler10(req, res) {
+async function handler11(req, res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type");
@@ -3175,7 +3219,7 @@ function tooManyAttempts(ip) {
   cur.count += 1;
   return cur.count > 10;
 }
-async function handler11(req, res) {
+async function handler12(req, res) {
   if (req.method === "GET") {
     const token2 = issueToken();
     const ok = !!token2 && String(req.headers?.authorization || "").replace(/^Bearer\s+/i, "").trim() === token2;
@@ -3263,15 +3307,31 @@ Sem texto fora do JSON. Sem inventar fatos que n\xE3o est\xE3o na conversa.`;
 }
 function startLearning(everyMs = 3 * 36e5) {
   if (process.env.LEARNING_ENABLED === "false") return;
+  const bahia2 = () => {
+    const d = /* @__PURE__ */ new Date();
+    const h = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "America/Bahia", hour: "2-digit", hourCycle: "h23" }).format(d));
+    const day = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bahia" }).format(d);
+    return { h, day };
+  };
+  if (expedienteAtivo()) {
+    let lastDay = "";
+    setInterval(() => {
+      const { h, day } = bahia2();
+      if (h !== 17 || lastDay === day) return;
+      lastDay = day;
+      runLearningPass().catch((err) => console.warn("[Learning] passe falhou:", err));
+    }, 10 * 6e4);
+    return;
+  }
   setInterval(() => {
-    const h = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "America/Bahia", hour: "2-digit", hourCycle: "h23" }).format(/* @__PURE__ */ new Date()));
+    const { h } = bahia2();
     if (h >= 5 && h < 20) return;
     runLearningPass().catch((err) => console.warn("[Learning] passe falhou:", err));
   }, everyMs);
 }
 
 // api/_handlers/learnings.ts
-async function handler12(req, res) {
+async function handler13(req, res) {
   if (req.method === "POST") {
     try {
       const saved = await runLearningPass();
@@ -3319,7 +3379,7 @@ var MAX_DOC_CHARS = 6e4;
 function body(req) {
   return typeof req.body === "string" ? JSON.parse(req.body || "{}") : req.body || {};
 }
-async function handler13(req, res) {
+async function handler14(req, res) {
   const path3 = String(req.url || "").split("?")[0].replace(/\/+$/, "");
   try {
     if (req.method === "GET") {
@@ -3393,7 +3453,7 @@ async function allRows(table, cols) {
   }
   return rows;
 }
-async function handler14(req, res) {
+async function handler15(req, res) {
   if (req.method !== "GET") return res.status(405).json({ error: "Method Not Allowed" });
   try {
     const [contacts, messages, learnings] = await Promise.all([
@@ -3534,7 +3594,15 @@ async function handler14(req, res) {
 }
 
 // api/_handlers/campaigns.ts
-async function handler15(req, res) {
+function schedule(b, cur) {
+  const pick = (k, fb) => b[k] != null && b[k] !== "" ? Number(b[k]) : fb;
+  const startHour = Math.max(6, Math.min(12, pick("startHour", cur?.startHour ?? 8)));
+  let minGapS = Math.max(60, Math.min(1800, pick("minGapS", cur?.minGapS ?? 240)));
+  let maxGapS = Math.max(60, Math.min(3600, pick("maxGapS", cur?.maxGapS ?? 540)));
+  if (maxGapS < minGapS) maxGapS = minGapS;
+  return { startHour, minGapS, maxGapS };
+}
+async function handler16(req, res) {
   try {
     if (req.method === "GET") {
       const sp = new URL(req.url || "/", "http://localhost").searchParams;
@@ -3564,6 +3632,7 @@ async function handler15(req, res) {
         phones: [],
         dailyCap: Math.max(1, Math.min(100, Number(b.dailyCap) || 40)),
         endHour: Math.max(8, Math.min(21, Number(b.endHour) || 18)),
+        ...schedule(b),
         createdAt: (/* @__PURE__ */ new Date()).toISOString()
       };
       const result = Array.isArray(b.rows) && b.rows.length ? await importRows(camp2, b.rows) : { added: 0, skipped: [] };
@@ -3584,6 +3653,7 @@ async function handler15(req, res) {
       if (b.objective != null) camp.objective = String(b.objective).slice(0, 200);
       if (b.dailyCap != null) camp.dailyCap = Math.max(1, Math.min(100, Number(b.dailyCap) || 40));
       if (b.endHour != null) camp.endHour = Math.max(8, Math.min(21, Number(b.endHour) || 18));
+      Object.assign(camp, schedule(b, camp));
       await saveCampaigns(list);
       return res.status(200).json({ ok: true });
     }
@@ -3650,7 +3720,7 @@ function csvCell(v) {
   const s = v === null || v === void 0 ? "" : String(v);
   return /[",\n\r;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
-async function handler16(req, res) {
+async function handler17(req, res) {
   if (req.method !== "GET") return res.status(405).json({ error: "Method Not Allowed" });
   try {
     const url = new URL(req.url || "/", "http://localhost");
@@ -3694,7 +3764,7 @@ async function handler16(req, res) {
 }
 
 // api/_handlers/ai-test.ts
-async function handler17(req, res) {
+async function handler18(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "Method Not Allowed" });
   const body2 = typeof req.body === "string" ? JSON.parse(req.body || "{}") : req.body || {};
   const text = String(body2.text || "Oi, quem \xE9?").slice(0, 300);
@@ -3758,7 +3828,7 @@ async function readGemini(key) {
     };
   });
 }
-async function handler18(req, res) {
+async function handler19(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "Method Not Allowed" });
   const body2 = typeof req.body === "string" ? JSON.parse(req.body || "{}") : req.body || {};
   const provider = body2.provider === "gemini" ? "gemini" : "groq";
@@ -3801,7 +3871,7 @@ async function allMessages() {
   }
   return rows;
 }
-async function handler19(req, res) {
+async function handler20(req, res) {
   try {
     if (req.method === "GET") {
       const [contacts, messages] = await Promise.all([db.getContacts(), allMessages()]);
@@ -3993,7 +4063,7 @@ function view(j) {
     error: j.error || ""
   };
 }
-async function handler20(req, res) {
+async function handler21(req, res) {
   if (job && Date.now() - job.startedAt > MAX_AGE_MS2) await closeJob();
   const url = new URL(req.url || "/", "http://localhost");
   if (req.method === "GET" && url.searchParams.get("download") === "1") {
@@ -4055,34 +4125,35 @@ async function handler20(req, res) {
 
 // api/index.ts
 var PUBLIC_ROUTES = {
-  "/api/login": handler11,
-  "/api/evolution/webhook": handler10,
-  "/api/webhook": handler,
-  "/api/data-deletion": handler5
+  "/api/login": handler12,
+  "/api/evolution/webhook": handler11,
+  "/api/webhook": handler2,
+  "/api/data-deletion": handler6
 };
 var PROTECTED_ROUTES = {
-  "/api/contacts": handler2,
-  "/api/contacts/create": handler2,
-  "/api/contacts/update-agent": handler2,
-  "/api/messages": handler3,
-  "/api/messages/send": handler3,
-  "/api/whatsapp-status": handler4,
-  "/api/audit-logs": handler6,
-  "/api/config": handler7,
-  "/api/pairing": handler8,
-  "/api/campaign": handler9,
-  "/api/learnings": handler12,
-  "/api/knowledge": handler13,
-  "/api/metrics": handler14,
-  "/api/campaigns": handler15,
-  "/api/export": handler16,
-  "/api/ai-test": handler17,
-  "/api/ai-models": handler18,
-  "/api/followups": handler19,
-  "/api/personal-export": handler20
+  "/api/contacts": handler3,
+  "/api/contacts/create": handler3,
+  "/api/contacts/update-agent": handler3,
+  "/api/messages": handler4,
+  "/api/messages/send": handler4,
+  "/api/whatsapp-status": handler5,
+  "/api/audit-logs": handler7,
+  "/api/config": handler8,
+  "/api/pairing": handler9,
+  "/api/campaign": handler10,
+  "/api/learnings": handler13,
+  "/api/knowledge": handler14,
+  "/api/metrics": handler15,
+  "/api/campaigns": handler16,
+  "/api/retomada": handler,
+  "/api/export": handler17,
+  "/api/ai-test": handler18,
+  "/api/ai-models": handler19,
+  "/api/followups": handler20,
+  "/api/personal-export": handler21
 };
 var PUBLIC_GET_ROUTES = {
-  "/api/prospector": handler10
+  "/api/prospector": handler11
 };
 function match(table, urlPath) {
   if (table[urlPath]) return table[urlPath];
@@ -4091,7 +4162,7 @@ function match(table, urlPath) {
   }
   return null;
 }
-async function handler21(req, res) {
+async function handler22(req, res) {
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, x-hub-signature-256");
   if (req.method === "OPTIONS") {
@@ -4160,10 +4231,10 @@ async function fetchRows(spec, since) {
 function cleanConfig(cfg) {
   return Object.fromEntries(Object.entries(cfg).filter(([k]) => !/key|token|secret|password|pix/i.test(k)));
 }
-var running4 = false;
+var running5 = false;
 async function runBackup() {
-  if (!URL_ || !KEY || running4) return null;
-  running4 = true;
+  if (!URL_ || !KEY || running5) return null;
+  running5 = true;
   const saved = {};
   try {
     const cfg = await db.getConfig();
@@ -4186,7 +4257,7 @@ async function runBackup() {
     console.warn("[Backup] falhou:", err);
     return null;
   } finally {
-    running4 = false;
+    running5 = false;
   }
 }
 function startBackup() {
@@ -4272,7 +4343,7 @@ var server = http.createServer(async (req, res) => {
         req.body = bodyData;
       }
       try {
-        await handler21(req, resCompat);
+        await handler22(req, resCompat);
       } catch (err) {
         console.error("[Server API Error]:", err);
         if (!res.writableEnded) {
@@ -4317,4 +4388,6 @@ server.listen(PORT, () => {
   startReminders();
   startLearning();
   startBackup();
+  startRetomada();
+  startConnectionWatch(async () => getEvolutionState());
 });
