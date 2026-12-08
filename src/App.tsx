@@ -3,6 +3,9 @@ import Home from './home/Home';
 import { Sidebar, MobileDock } from './ui/Nav';
 import CommandPalette from './ui/CommandPalette';
 import { useTheme, useFlag } from './ui/theme';
+import { SettingsGroup, SettingsRow } from './ui/Settings';
+import { Link2, BookOpen, Trophy, Download } from 'lucide-react';
+import { Switch } from './ia/ui';
 import IAHub from './ia/IAHub.tsx';
 import React, { useState, useEffect, useMemo, useCallback, useRef, useLayoutEffect } from 'react';
 import gsap from 'gsap';
@@ -964,6 +967,7 @@ export default function App() {
   }
 
   const goTab = (t: AppTab) => { setActiveTab(t); if (t === 'conversas') setMobilePane('list'); };
+  const abrirIA = (aba: string) => { try { localStorage.setItem('girofy_ia_tab', aba); } catch { /* sem storage */ } setActiveTab('ia'); };
   const openContact = (phone: string) => { setSelectedPhone(phone); setActiveTab('conversas'); setMobilePane('chat'); };
   const syncAll = () => {
     fetchContacts();
@@ -1457,52 +1461,77 @@ export default function App() {
         {/* TAB 4: AJUSTES & META CLOUD API (Credentials & Webhook Setup) */}
         {/* ========================================================================= */}
         {activeTab === 'ajustes' && (
-          <div className="space-y-4 max-w-4xl mx-auto w-full">
-            
-            {/* Exportar conversas: hoje ou tudo, a qualquer momento */}
-            <div className="apple-widget p-5 sm:p-6 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h3 className="text-base font-bold text-[#0B0B12] tracking-tight">Exportar conversas</h3>
-                <p className="text-[13px] text-[#5B5F70]">Baixa um CSV com cada mensagem, empresa e quem falou.</p>
-              </div>
-              <div className="flex gap-2">
-                <button type="button" onClick={() => baixarExport('hoje')} className="px-4 h-10 rounded-full bg-[var(--g-accent)] text-white text-[14px] font-semibold">Hoje</button>
-                <button type="button" onClick={() => baixarExport('tudo')} className="px-4 h-10 rounded-full bg-black/[0.06] text-[#0B0B12] text-[14px] font-semibold">Tudo</button>
-              </div>
+          <div className="space-y-6 max-w-2xl mx-auto w-full">
+            <div className="pt-1">
+              <h1 className="text-[34px] leading-tight font-bold tracking-tight g-ink">Ajustes</h1>
             </div>
 
-            {/* Atividade recente */}
-            <div className="apple-widget p-5 sm:p-6">
-              <div className="flex items-center justify-between mb-3">
-                <h3 className="text-base font-bold text-[#0B0B12] tracking-tight">Atividade recente</h3>
-                <button onClick={fetchAuditLogs} className="text-xs text-[var(--g-accent)] font-bold">Atualizar</button>
+            <SettingsGroup title="Conexão">
+              <SettingsRow
+                icon={<Link2 className="w-[18px] h-[18px]" />}
+                label="WhatsApp"
+                hint={pairingData.status === 'connected' ? (pairingData.phoneNumber ? `Conectado · ${pairingData.phoneNumber}` : 'Conectado') : 'Desconectado. Toque para parear.'}
+                right={<span className={`w-2.5 h-2.5 rounded-full ${pairingData.status === 'connected' ? 'bg-[#34C759]' : 'bg-[#FF9500]'}`} aria-hidden />}
+                onClick={() => setShowPairingModal(true)}
+              />
+            </SettingsGroup>
+
+            <SettingsGroup title="Inteligência artificial">
+              <SettingsRow icon={<Cpu className="w-[18px] h-[18px]" />} label="Chaves e modelos" hint="Gemini, Groq e a ordem dos modelos" onClick={() => abrirIA('modelos')} />
+              <SettingsRow icon={<BookOpen className="w-[18px] h-[18px]" />} label="Base de conhecimento" hint="O que o agente sabe sobre a Girofy" onClick={() => abrirIA('conhecimento')} />
+            </SettingsGroup>
+
+            <SettingsGroup title="Aparência">
+              <div className="px-4 py-3">
+                <p className="text-[15px] font-medium g-ink mb-2.5">Tema</p>
+                <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl g-sunken-bg" role="radiogroup" aria-label="Tema">
+                  {([['auto', 'Automático'], ['light', 'Claro'], ['dark', 'Escuro']] as const).map(([v, l]) => (
+                    <button key={v} type="button" role="radio" aria-checked={theme.pref === v} onClick={() => theme.set(v)}
+                      className={`h-9 rounded-lg text-[14px] font-medium transition-colors ${theme.pref === v ? 'g-solid-bg g-ink shadow-sm' : 'g-muted'}`}>{l}</button>
+                  ))}
+                </div>
               </div>
-              <ul className="divide-y divide-black/[0.05]">
-                {auditLogs.slice(0, 10).map(log => (
-                  <li key={log.id} className="py-2.5">
-                    <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-500 font-mono">
-                      <span>{log.type}</span>
-                      <span>{new Date(log.timestamp).toLocaleTimeString('pt-BR')}</span>
-                    </div>
-                    <p className="text-[13px] text-zinc-700 leading-snug break-words line-clamp-3">{log.summary}</p>
-                  </li>
-                ))}
-                {auditLogs.length === 0 && <li className="py-4 text-center text-sm text-zinc-400">Sem atividade ainda. Envios e respostas aparecem aqui.</li>}
-              </ul>
-            </div>
+              <SettingsRow
+                icon={<Trophy className="w-[18px] h-[18px]" />}
+                label="Modo jogo"
+                hint="Nível, missões e conquistas na tela Hoje"
+                right={<Switch on={showGoals} onChange={setShowGoals} label="Modo jogo" />}
+              />
+            </SettingsGroup>
 
-            {/* Chaves da IA ficam na central de IA */}
-            <button
-              onClick={() => { try { localStorage.setItem('girofy_ia_tab', 'modelos'); } catch { /* sem storage */ } setActiveTab('ia'); }}
-              className="apple-widget w-full p-4 flex items-center justify-between text-left"
-            >
-              <span>
-                <span className="block text-sm font-bold text-[#0B0B12]">Chaves e modelos da IA</span>
-                <span className="block text-xs text-zinc-500">Gemini, Groq e ordem dos modelos ficam em IA, Modelos.</span>
-              </span>
-              <span className="text-[var(--g-accent)] text-sm font-bold">Abrir</span>
-            </button>
+            <SettingsGroup title="Dados" hint="O arquivo abre no Excel, com acentos corretos.">
+              <SettingsRow
+                icon={<Download className="w-[18px] h-[18px]" />}
+                label="Exportar conversas"
+                hint="Cada mensagem, empresa e quem falou"
+                right={
+                  <span className="flex gap-2">
+                    <button type="button" onClick={() => baixarExport('hoje')} className="g-btn" style={{ height: 34, padding: '0 14px', fontSize: 13 }}>Hoje</button>
+                    <button type="button" onClick={() => baixarExport('tudo')} className="px-3.5 h-[34px] rounded-full g-sunken-bg g-ink text-[13px] font-semibold">Tudo</button>
+                  </span>
+                }
+              />
+            </SettingsGroup>
 
+            <SettingsGroup title="Atividade recente">
+              <details className="group">
+                <summary className="px-4 min-h-[60px] flex items-center justify-between cursor-pointer list-none">
+                  <span className="text-[15px] font-medium g-ink">{auditLogs.length ? `Últimos ${Math.min(auditLogs.length, 10)} eventos` : 'Sem atividade ainda'}</span>
+                  <button type="button" onClick={(e) => { e.preventDefault(); fetchAuditLogs(); }} className="text-[13px] font-semibold g-accent px-2 min-h-[44px]">Atualizar</button>
+                </summary>
+                <ul className="g-divide">
+                  {auditLogs.slice(0, 10).map(log => (
+                    <li key={log.id} className="px-4 py-2.5">
+                      <div className="flex items-center justify-between gap-2 text-[11px] g-muted font-mono">
+                        <span>{log.type}</span>
+                        <span>{new Date(log.timestamp).toLocaleTimeString('pt-BR')}</span>
+                      </div>
+                      <p className="text-[13px] g-ink leading-snug break-words line-clamp-3">{log.summary}</p>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            </SettingsGroup>
           </div>
         )}
       </main>

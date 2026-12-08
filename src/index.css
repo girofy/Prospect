@@ -212,3 +212,7 @@ h1, h2, h3, .font-display { font-family: -apple-system, BlinkMacSystemFont, "SF 
 .g-block .g-chip { background: rgba(255, 255, 255, 0.2); color: #fff; }
 .g-block .g-chip-warn { background: rgba(255, 255, 255, 0.92); color: #7A4300; }
 @supports not (backdrop-filter: blur(1px)) { .g-card, .g-dock, .g-side, .g-surface { background-color: var(--g-solid); } }
+
+.g-divide > * + * { border-top: 1px solid var(--g-line); }
+.g-sunken-bg { background-color: var(--g-sunken); }
+.g-solid-bg { background-color: var(--g-solid); }

@@ -3,10 +3,10 @@ import { ReactNode } from 'react';
 // Peças visuais compartilhadas da central Girofy IA. Mesmo vocabulário do painel (iOS claro):
 // fundo #F6F7FB, cartões brancos de 24px, azul #1531F5, verde #34C759, laranja #FF6A00, vermelho #FF3B30.
 
-export const COLORS = { blue: '#1531F5', green: '#34C759', orange: '#FF6A00', red: '#FF3B30', gray: '#6B6F80' };
+export const COLORS = { blue: '#1F4EEB', green: '#34C759', orange: '#FF6A00', red: '#FF3B30', gray: '#6B6F80' };
 
 export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return <section className={`apple-widget p-5 sm:p-6 ${className}`}>{children}</section>;
+  return <section className={`g-card p-5 sm:p-6 ${className}`}>{children}</section>;
 }
 
 export function SectionTitle({ icon, title, hint, right }: { icon?: ReactNode; title: string; hint?: string; right?: ReactNode }) {
@@ -60,7 +60,7 @@ export function Btn({
   children, onClick, kind = 'primary', disabled, type = 'button',
 }: { children: ReactNode; onClick?: () => void; kind?: 'primary' | 'soft' | 'danger'; disabled?: boolean; type?: 'button' | 'submit' }) {
   const styles =
-    kind === 'primary' ? 'bg-[var(--g-accent)] text-white active:bg-[#0062c4]'
+    kind === 'primary' ? 'bg-[image:var(--g-btn)] text-white'
     : kind === 'danger' ? 'bg-[#FF3B30]/10 text-[#c42b22] active:bg-[#FF3B30]/20'
     : 'bg-black/[0.05] text-[#0B0B12] active:bg-black/[0.09]';
   return (
