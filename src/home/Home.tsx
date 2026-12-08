@@ -141,7 +141,7 @@ export default function Home({ contacts, onOpen, showGame, setShowGame }: { cont
 
       {/* Nível */}
       {showGame && (
-        <section className="g-card p-5 flex items-center gap-5">
+        <section className="g-card g-block p-5 flex items-center gap-5">
           <Ring pct={lv.pct} size={104} stroke={10}>
             <div className="text-center leading-none">
               <div className="text-[11px] g-muted uppercase tracking-wide">Nível</div>

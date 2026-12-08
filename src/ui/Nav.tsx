@@ -56,7 +56,7 @@ export function MobileDock({ active, onSelect, badges = {} }: Props) {
             key={id}
             onClick={() => onSelect(id)}
             aria-current={on ? 'page' : undefined}
-            className={`relative flex-1 min-h-[52px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition-colors ${on ? 'g-accent font-semibold' : 'g-muted font-medium'}`}
+            className={`relative flex-1 min-h-[52px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition-colors ${on ? 'g-ink font-semibold' : 'g-muted font-medium'}`}
           >
             <Icon className="w-6 h-6" strokeWidth={on ? 2.4 : 1.9} />
             <span className="text-[11px]">{label}</span>

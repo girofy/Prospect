@@ -1000,7 +1000,7 @@ export default function App() {
             title="Gerenciar conexão do WhatsApp e Pareamento"
           >
             <span className={`w-2.5 h-2.5 rounded-full ${pairingData.status === 'connected' ? 'bg-[#34C759]' : 'bg-[#FF6A00]'} animate-pulse`} />
-            <span className="font-semibold text-xs truncate max-w-[130px] sm:max-w-none">
+            <span className="font-semibold text-xs truncate max-w-[84px] sm:max-w-none">
               {pairingData.status === 'connected' 
                 ? (pairingData.activeGateway === 'direct_pairing' ? 'WhatsApp Celular' : 'Meta Oficial') 
                 : 'Conectar WhatsApp'}
