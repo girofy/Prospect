@@ -1215,6 +1215,31 @@ async function sendLeadReply(phone, text, opts = {}) {
   return { success: true };
 }
 
+// api/lib/expediente.ts
+var TZ = "America/Bahia";
+function parse() {
+  const raw = (process.env.EXPEDIENTE ?? "7-18").trim().toLowerCase();
+  if (raw === "24h" || raw === "off" || raw === "") return null;
+  const m = raw.match(/^(\d{1,2}(?:\.\d+)?)\s*-\s*(\d{1,2}(?:\.\d+)?)$/);
+  if (!m) return { start: 7, end: 18 };
+  return { start: Number(m[1]), end: Number(m[2]) };
+}
+function hourNow() {
+  const p = new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(/* @__PURE__ */ new Date());
+  const h = Number(p.find((x) => x.type === "hour")?.value || 0);
+  const mi = Number(p.find((x) => x.type === "minute")?.value || 0);
+  return h + mi / 60;
+}
+function foraDoExpediente() {
+  const e = parse();
+  if (!e) return false;
+  const h = hourNow();
+  return h < e.start || h >= e.end;
+}
+function expedienteAtivo() {
+  return parse() !== null;
+}
+
 // api/lib/catchup.ts
 var TICK_MS = 6e4;
 var MAX_AGE_MS = 12 * 60 * 6e4;
@@ -1230,7 +1255,7 @@ async function drop(phone) {
 }
 var running2 = false;
 async function tick2() {
-  if (running2) return;
+  if (running2 || foraDoExpediente()) return;
   running2 = true;
   try {
     const cfg = await db.getConfig();
@@ -1292,6 +1317,7 @@ async function alertOwner(opts) {
 var lastState = null;
 function startConnectionWatch(getState) {
   const tick5 = async () => {
+    if (foraDoExpediente()) return;
     try {
       const st = await getState();
       if (!st) return;
@@ -1482,7 +1508,7 @@ async function getWhatsAppNumberStatus() {
 }
 
 // api/lib/prospector.ts
-var TZ = "America/Bahia";
+var TZ2 = "America/Bahia";
 var WINDOW_START = Number(process.env.PROSPECTOR_START_HOUR ?? 6.5);
 var SKIP_SUNDAY = process.env.PROSPECTOR_SKIP_SUNDAY !== "false";
 var WINDOW_END = Number(process.env.PROSPECTOR_END_HOUR ?? 19);
@@ -1493,7 +1519,7 @@ var TICK_MS2 = 15e3;
 function bahiaNow(d = /* @__PURE__ */ new Date()) {
   const parts = Object.fromEntries(
     new Intl.DateTimeFormat("en-CA", {
-      timeZone: TZ,
+      timeZone: TZ2,
       year: "numeric",
       month: "2-digit",
       day: "2-digit",
@@ -1579,6 +1605,7 @@ async function notifyOwnerOnce(kind, day, text) {
   }
 }
 async function watchdog() {
+  if (foraDoExpediente()) return;
   try {
     const { day, at } = bahiaNow();
     if (at < 7 || at >= 8 || !inWindowNow()) return;
@@ -1599,7 +1626,7 @@ async function watchdog() {
   }
 }
 async function tick3() {
-  if (running3) return;
+  if (running3 || foraDoExpediente()) return;
   running3 = true;
   try {
     if (Date.now() < nextAt) return;
@@ -3280,8 +3307,24 @@ Sem texto fora do JSON. Sem inventar fatos que n\xE3o est\xE3o na conversa.`;
 }
 function startLearning(everyMs = 3 * 36e5) {
   if (process.env.LEARNING_ENABLED === "false") return;
+  const bahia2 = () => {
+    const d = /* @__PURE__ */ new Date();
+    const h = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "America/Bahia", hour: "2-digit", hourCycle: "h23" }).format(d));
+    const day = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bahia" }).format(d);
+    return { h, day };
+  };
+  if (expedienteAtivo()) {
+    let lastDay = "";
+    setInterval(() => {
+      const { h, day } = bahia2();
+      if (h !== 17 || lastDay === day) return;
+      lastDay = day;
+      runLearningPass().catch((err) => console.warn("[Learning] passe falhou:", err));
+    }, 10 * 6e4);
+    return;
+  }
   setInterval(() => {
-    const h = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "America/Bahia", hour: "2-digit", hourCycle: "h23" }).format(/* @__PURE__ */ new Date()));
+    const { h } = bahia2();
     if (h >= 5 && h < 20) return;
     runLearningPass().catch((err) => console.warn("[Learning] passe falhou:", err));
   }, everyMs);

@@ -5,6 +5,7 @@ import { GoogleGenAI } from '@google/genai';
 import { db } from './db';
 import { reserveAiCall } from './gemini';
 import { Contact, ChatMessage } from './types';
+import { expedienteAtivo } from './expediente';
 
 const LEARNING_MODEL = 'gemini-3.6-flash';
 const MAX_PER_PASS = Number(process.env.LEARNING_MAX_PER_PASS ?? 5);
@@ -85,9 +86,26 @@ Sem texto fora do JSON. Sem inventar fatos que não estão na conversa.`;
 
 export function startLearning(everyMs = 3 * 3600_000) {
   if (process.env.LEARNING_ENABLED === 'false') return;
+  const bahia = () => {
+    const d = new Date();
+    const h = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Bahia', hour: '2-digit', hourCycle: 'h23' }).format(d));
+    const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bahia' }).format(d);
+    return { h, day };
+  };
+  // Com expediente (servidor dorme à noite): uma passada por dia na última hora do expediente.
+  if (expedienteAtivo()) {
+    let lastDay = '';
+    setInterval(() => {
+      const { h, day } = bahia();
+      if (h !== 17 || lastDay === day) return;
+      lastDay = day;
+      runLearningPass().catch(err => console.warn('[Learning] passe falhou:', err));
+    }, 10 * 60_000);
+    return;
+  }
   setInterval(() => {
     // Só à noite (20h às 5h, Bahia): de dia a cota grátis do Gemini fica para responder leads.
-    const h = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Bahia', hour: '2-digit', hourCycle: 'h23' }).format(new Date()));
+    const { h } = bahia();
     if (h >= 5 && h < 20) return;
     runLearningPass().catch(err => console.warn('[Learning] passe falhou:', err));
   }, everyMs);

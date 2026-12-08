@@ -7,6 +7,7 @@ import { Contact } from './types';
 import { getCampaigns, activeCampaign } from './campaigns';
 import { isRealBrPhone, last8 } from './phone';
 import { AUTHORIZED_BUSINESS_NUMBER } from './whatsapp';
+import { foraDoExpediente } from './expediente';
 
 const TZ = 'America/Bahia';
 // Horas em decimal: 6.5 = 6h30. Domingo não envia (negócios fechados); PROSPECTOR_SKIP_SUNDAY=false liga o domingo.
@@ -131,6 +132,7 @@ async function notifyOwnerOnce(kind: string, day: string, text: string) {
 
 // Vigia própria do servidor: às 7h, se nada saiu, descobre o motivo e avisa o dono.
 async function watchdog() {
+  if (foraDoExpediente()) return;
   try {
     const { day, at } = bahiaNow();
     if (at < 7 || at >= 8 || !inWindowNow()) return;
@@ -152,7 +154,7 @@ async function watchdog() {
 }
 
 async function tick() {
-  if (running) return;
+  if (running || foraDoExpediente()) return;
   running = true;
   try {
     if (Date.now() < nextAt) return;
