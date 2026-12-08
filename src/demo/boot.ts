@@ -56,7 +56,16 @@ if (DEMO) {
     if (p === '/api/prospector') return { enabled: true, paused: false, inWindow: true, sentToday: 27, dailyCap: 40, queue: 80 };
     if (p === '/api/whatsapp-status') return { status: 'open', connected: true, state: 'open' };
     if (p === '/api/pairing') return { activeGateway: 'direct_pairing', status: 'connected', phoneNumber: '5574999990000', pairingCode: '', connectedAt: iso(60 * 24) };
-    if (p === '/api/config') return { geminiConfigured: true, metaConfigured: false, autoReplyEnabled: true, geminiModel: 'gemini-3.6-flash', geminiApiKeyMasked: '••••••••', metaAccessTokenMasked: '', metaAppSecretMasked: '', metaPhoneNumberId: '', authorizedBusinessNumber: '', appId: '', businessId: '', webhookVerifyToken: '' };
+    if (p === '/api/campaigns') {
+      const camp = { id: 'c1', name: 'Salões e barbearias de Juazeiro', mission: 'Gerar uma conversa natural e levar à prévia do site.', objective: 'Conseguir um sim para ver a prévia', status: 'ativa', dailyCap: 40, endHour: 18, startHour: 8, minGapS: 240, maxGapS: 540, total: 80, naFila: 80, funil: { enviadas: 312, responderam: 69, conversa: 41, interesse: 6, fechou: 3 } };
+      const id = url.searchParams.get('id');
+      if (id) return { campaign: { ...camp, phones: contacts.map(c => c.phone) }, contatos: contacts.map(c => ({ phone: c.phone, empresa: c.company, estado: c.status === 'novo' ? 'na fila' : c.status === 'reuniao_marcada' ? 'fechou' : c.status === 'aguardando_humano' ? 'interesse' : 'conversando', ultima: 'Bom dia!', quando: iso(90) })) };
+      return { campaigns: [camp] };
+    }
+    if (p === '/api/knowledge') return { docs: [{ id: 1, title: 'Treinamento do agente', content: 'Exemplo de documento de treinamento (fictício).', active: true, created_at: iso(60 * 24 * 7) }, { id: 2, title: 'Método de conversa no WhatsApp', content: 'Exemplo de documento (fictício).', active: true, created_at: iso(60 * 24 * 2) }], totalChars: 27100 };
+    if (p === '/api/learnings') return { learnings: [], byOutcome: {} };
+    if (p === '/api/followups') return { candidatos: [], sem_numero: 0 };
+    if (p === '/api/config') return { geminiConfigured: true, metaConfigured: false, autoReplyEnabled: true, geminiModel: 'gemini-3.6-flash', aiChain: [{ provider: 'gemini', model: 'gemini-3.6-flash' }, { provider: 'groq', model: 'llama-3.3-70b-versatile' }], groqApiKeyMasked: '••••••••',  geminiApiKeyMasked: '••••••••', metaAccessTokenMasked: '', metaAppSecretMasked: '', metaPhoneNumberId: '', authorizedBusinessNumber: '', appId: '', businessId: '', webhookVerifyToken: '' };
     return [];
   };
   const realFetch = window.fetch.bind(window);
