@@ -24,7 +24,7 @@ const STATUS_LABEL: Record<string, { label: string; color: string }> = {
   em_conversa: { label: 'Em conversa', color: COLORS.blue },
   aguardando_humano: { label: 'Precisa de você', color: COLORS.orange },
   reuniao_marcada: { label: 'Reunião marcada', color: COLORS.green },
-  qualificado: { label: 'Qualificado', color: '#5E5CE6' },
+  qualificado: { label: 'Qualificado', color: 'var(--g-ink)' },
   esfriou: { label: 'Esfriou', color: '#8E8E93' },
   bloqueado: { label: 'Pediu para sair', color: COLORS.red },
 };
@@ -96,7 +96,7 @@ export default function DashboardTab() {
   const funil = [
     { label: 'Contatos', value: r.contatos, color: '#C7C7CC' },
     { label: 'Conversas iniciadas', value: r.conversas_iniciadas, color: COLORS.blue },
-    { label: 'Responderam', value: r.conversas_com_resposta, color: '#5E5CE6' },
+    { label: 'Responderam', value: r.conversas_com_resposta, color: 'var(--g-ink)' },
     { label: 'Reunião marcada', value: m.status.reuniao_marcada || 0, color: COLORS.green },
   ];
   const topFunil = Math.max(1, funil[0].value);
@@ -125,7 +125,7 @@ export default function DashboardTab() {
             {Math.round(quotaUsed * 100)}%
           </Ring>
           <div className="min-w-0 flex-1">
-            <div className="text-[15px] font-bold text-[#0B0B12] flex items-center gap-2"><Bot className="w-4 h-4 text-[#1531F5]" /> Agente de IA</div>
+            <div className="text-[15px] font-bold text-[#0B0B12] flex items-center gap-2"><Bot className="w-4 h-4 text-[var(--g-accent)]" /> Agente de IA</div>
             <div className="text-[13px] text-[#6B6F80] mt-0.5">Cota de hoje: {a.ia_usadas_hoje} de {a.ia_limite} respostas</div>
             <div className="flex flex-wrap gap-2 mt-2.5">
               <Pill tone={wa.tone}>{wa.icon}{wa.text}</Pill>
@@ -149,8 +149,8 @@ export default function DashboardTab() {
           <Kpi icon={<MessageCircle className="w-4 h-4" />} label="Iniciadas" value={r.conversas_iniciadas} sub={`${r.iniciadas_pelo_agente} pelo agente`} />
           <Kpi icon={<Reply className="w-4 h-4" />} label="Taxa de resposta" value={`${r.taxa_de_resposta}%`} sub={`${r.conversas_com_resposta} responderam`} tone={COLORS.green} />
           <Kpi icon={<Clock className="w-4 h-4" />} label="1ª resposta" value={fmtMin(r.mediana_minutos_ate_resposta)} sub="tempo mediano" tone={COLORS.orange} />
-          <Kpi icon={<Mic className="w-4 h-4" />} label="Áudios" value={r.audios_recebidos} sub="o agente escuta" tone="#5E5CE6" />
-          <Kpi icon={<ImageIcon className="w-4 h-4" />} label="Imagens" value={r.imagens_recebidas} sub="o agente enxerga" tone="#5E5CE6" />
+          <Kpi icon={<Mic className="w-4 h-4" />} label="Áudios" value={r.audios_recebidos} sub="o agente escuta" tone="var(--g-ink)" />
+          <Kpi icon={<ImageIcon className="w-4 h-4" />} label="Imagens" value={r.imagens_recebidas} sub="o agente enxerga" tone="var(--g-ink)" />
         </div>
         {r.iniciadas_pelo_agente === 0 && (
           <p className="text-[12.5px] text-[#6B6F80] mt-3 leading-snug">
@@ -179,6 +179,7 @@ export default function DashboardTab() {
             );
           })}
         </div>
+        {r.opt_outs > 0 && <div className="mt-4 flex items-center gap-2 text-[12.5px] text-[#6B6F80]"><ShieldOff className="w-3.5 h-3.5" /> {r.opt_outs} pediram para não receber mais mensagens.</div>}
       </Card>
 
       {/* Horários */}
@@ -194,7 +195,7 @@ export default function DashboardTab() {
                 <div key={h} className="flex-1 flex flex-col justify-end h-full" title={`${h}h: ${v} respostas`}>
                   <div
                     className="rounded-t-[4px] transition-all duration-700"
-                    style={{ height: `${Math.max(v ? 4 : 0, (v / maxHora) * 100)}%`, background: h === pico ? COLORS.blue : 'rgba(0,113,227,0.28)' }}
+                    style={{ height: `${Math.max(v ? 4 : 0, (v / maxHora) * 100)}%`, background: h === pico ? COLORS.blue : 'rgba(31,78,235,0.28)' }}
                   />
                 </div>
               ))}
@@ -228,37 +229,6 @@ export default function DashboardTab() {
             </div>
           </>
         ) : <Empty title="Sem dados ainda" />}
-      </Card>
-
-      {/* Situação dos contatos */}
-      <Card>
-        <SectionTitle title="Situação dos contatos" />
-        <div className="flex h-4 rounded-full overflow-hidden bg-black/[0.06]">
-          {stEntries.map(([k, v]) => (
-            <div key={k} title={`${STATUS_LABEL[k]?.label || k}: ${v}`} style={{ width: `${(v / stTotal) * 100}%`, background: STATUS_LABEL[k]?.color || '#C7C7CC' }} />
-          ))}
-        </div>
-        <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 mt-4">
-          {stEntries.map(([k, v]) => (
-            <div key={k} className="flex items-center justify-between text-[13.5px]">
-              <span className="flex items-center gap-2 text-[#0B0B12] min-w-0">
-                <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: STATUS_LABEL[k]?.color || '#C7C7CC' }} />
-                <span className="truncate">{STATUS_LABEL[k]?.label || k}</span>
-              </span>
-              <b className="tabular-nums">{v}</b>
-            </div>
-          ))}
-        </div>
-        {r.opt_outs > 0 && <div className="mt-4 flex items-center gap-2 text-[12.5px] text-[#6B6F80]"><ShieldOff className="w-3.5 h-3.5" /> {r.opt_outs} pediram para não receber mais mensagens.</div>}
-      </Card>
-
-      {/* Exportar */}
-      <Card>
-        <SectionTitle title="Baixar conversas" hint={`${r.mensagens_totais} mensagens. Abre no Excel, com acentos corretos.`} />
-        <div className="flex gap-2.5 flex-wrap">
-          <Btn onClick={() => download('csv')}><span className="inline-flex items-center gap-2"><Download className="w-4 h-4" />Planilha (CSV)</span></Btn>
-          <Btn kind="soft" onClick={() => download('json')}>JSON</Btn>
-        </div>
       </Card>
 
     </div>

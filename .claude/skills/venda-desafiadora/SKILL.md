@@ -1,6 +1,6 @@
 ---
 name: venda-desafiadora
-description: Método "A Venda Desafiadora" (The Challenger Sale, Dixon e Adamson, Conselho Executivo de Vendas). Use sempre que for escrever, revisar ou conduzir qualquer abordagem, conversa de venda, resposta a objeção, discussão de preço, follow-up, proposta ou treinamento de agente de vendas, em qualquer nicho. Entrega o perfil do vendedor que vende mais (ensinar, adaptar, assumir o controle), o roteiro de 6 passos da conversa de ensino, o tratamento de preço e concessão, a venda por consenso e a adaptação para mensagem curta de WhatsApp.
+description: Método A Venda Desafiadora (Challenger Sale). Use em conversa de venda, objeção, preço, follow-up e proposta, em qualquer nicho. Ensinar, adaptar e assumir o controle, adaptado a WhatsApp.
 ---
 
 # A Venda Desafiadora (The Challenger Sale)

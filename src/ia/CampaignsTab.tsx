@@ -16,7 +16,7 @@ const MISSOES = [
 ];
 const pill: Record<string, string> = { ativa: 'bg-[#34C759]/15 text-[#1f8a3a]', pausada: 'bg-[#FF6A00]/15 text-[#b36b00]', rascunho: 'bg-black/[0.06] text-[#5B5F70]' };
 const estadoCor: Record<string, string> = {
-  'na fila': 'bg-black/[0.06] text-[#5B5F70]', enviada: 'bg-[#1531F5]/12 text-[#0059b3]', respondeu: 'bg-[#34C759]/15 text-[#1f8a3a]',
+  'na fila': 'bg-black/[0.06] text-[#5B5F70]', enviada: 'bg-[var(--g-accent)]/12 text-[#0059b3]', respondeu: 'bg-[#34C759]/15 text-[#1f8a3a]',
   conversando: 'bg-[#34C759]/25 text-[#1f8a3a]', interesse: 'bg-[#FF6A00]/20 text-[#8a5200]', fechou: 'bg-[#34C759] text-white',
   'pediu para sair': 'bg-[#FF3B30]/15 text-[#b3261e]', 'já tinha conversa': 'bg-black/[0.06] text-[#5B5F70]',
 };
@@ -88,7 +88,7 @@ function Profile({ phone, onClose }: { phone: string; onClose: () => void }) {
             <div>
               <p className="text-xs font-bold text-[#5B5F70] mb-1">Pesquisa da empresa (a IA lê isto). Cole aqui links, Instagram, o que achar.</p>
               <textarea value={notes} onChange={e => setNotes(e.target.value)} rows={6} className="w-full px-3 py-3 rounded-2xl bg-[#F6F7FB] text-sm" />
-              <button onClick={save} className="mt-2 w-full py-2.5 rounded-xl bg-[#1531F5] text-white text-sm font-bold">Salvar pesquisa</button>
+              <button onClick={save} className="mt-2 w-full py-2.5 rounded-xl bg-[var(--g-accent)] text-white text-sm font-bold">Salvar pesquisa</button>
               {msg && <p className="mt-1 text-xs text-[#0B0B12]">{msg}</p>}
             </div>
             <div>
@@ -141,7 +141,7 @@ function Detail({ id, onBack }: { id: string; onBack: () => void }) {
     return r.ok;
   };
 
-  if (!d) return <Card><button onClick={onBack} className="text-sm font-bold text-[#1531F5]">Voltar</button><div className="h-24 mt-3 animate-pulse rounded-2xl bg-black/[0.04]" /></Card>;
+  if (!d) return <Card><button onClick={onBack} className="text-sm font-bold text-[var(--g-accent)]">Voltar</button><div className="h-24 mt-3 animate-pulse rounded-2xl bg-black/[0.04]" /></Card>;
   const c = d.campaign;
   const f = stats?.funil;
   const lista = d.contatos.filter(x => filtro === 'todos' || x.estado === filtro);
@@ -150,7 +150,7 @@ function Detail({ id, onBack }: { id: string; onBack: () => void }) {
   return (
     <div className="space-y-4">
       <Card>
-        <button onClick={onBack} className="text-sm font-bold text-[#1531F5] mb-2">Voltar às campanhas</button>
+        <button onClick={onBack} className="text-sm font-bold text-[var(--g-accent)] mb-2">Voltar às campanhas</button>
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0"><h2 className="text-[18px] font-bold text-[#0B0B12] break-words">{c.name}</h2>
             <p className="text-xs text-[#5B5F70]">{c.phones.length} empresas, {stats?.naFila ?? 0} na fila, até {c.endHour}h, máx. {c.dailyCap}/dia</p></div>
@@ -169,7 +169,7 @@ function Detail({ id, onBack }: { id: string; onBack: () => void }) {
           <SectionTitle title="Funil" />
           <div className="grid grid-cols-5 gap-1.5 text-center">
             {([['Enviadas', f.enviadas, ''], ['Responderam', f.responderam, pct(f.responderam, f.enviadas)], ['Conversa', f.conversa, pct(f.conversa, f.responderam)], ['Interesse', f.interesse, pct(f.interesse, f.responderam)], ['Fechou', f.fechou, pct(f.fechou, f.enviadas)]] as [string, number, string][]).map(([l, v, p]) => (
-              <div key={l} className="rounded-xl bg-[#F6F7FB] py-2"><div className="text-[17px] font-bold tabular-nums text-[#0B0B12]">{v}</div><div className="text-[10px] text-[#5B5F70] leading-tight">{l}</div><div className="text-[10px] font-semibold text-[#1531F5]">{p || ' '}</div></div>
+              <div key={l} className="rounded-xl bg-[#F6F7FB] py-2"><div className="text-[17px] font-bold tabular-nums text-[#0B0B12]">{v}</div><div className="text-[10px] text-[#5B5F70] leading-tight">{l}</div><div className="text-[10px] font-semibold text-[var(--g-accent)]">{p || ' '}</div></div>
             ))}
           </div>
         </Card>
@@ -188,7 +188,7 @@ function Detail({ id, onBack }: { id: string; onBack: () => void }) {
                 <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold shrink-0 ${estadoCor[x.estado] || 'bg-black/[0.06]'}`}>{x.estado}</span>
               </div>
               <div className="flex items-center justify-between gap-2 mt-0.5">
-                <button onClick={() => setProf(x.phone)} className="text-[12px] text-[#5B5F70] truncate text-left">{x.ultima ? `${hora(x.quando)}: ${x.ultima}` : x.phone} · <span className="text-[#1531F5] font-semibold">perfil completo</span></button>
+                <button onClick={() => setProf(x.phone)} className="text-[12px] text-[#5B5F70] truncate text-left">{x.ultima ? `${hora(x.quando)}: ${x.ultima}` : x.phone} · <span className="text-[var(--g-accent)] font-semibold">perfil completo</span></button>
                 {x.estado === 'na fila' && <button disabled={busy} onClick={() => run({ action: 'removePhone', phone: x.phone }, 'Tirei da campanha.')} className="text-[12px] font-semibold text-[#FF3B30] shrink-0">Tirar</button>}
               </div>
             </li>
@@ -209,7 +209,7 @@ function Detail({ id, onBack }: { id: string; onBack: () => void }) {
         <textarea value={mission} onChange={e => setMission(e.target.value)} rows={4} className="w-full px-4 py-3 rounded-2xl bg-[#F6F7FB] text-sm" />
         <input value={objective} onChange={e => setObjective(e.target.value)} placeholder="Objetivo em uma frase" className="w-full mt-2 px-4 py-3 rounded-2xl bg-[#F6F7FB] text-sm" />
         <AgendaFields {...{ startHour, setStartHour, endHour, setEndHour, minGap, setMinGap, maxGap, setMaxGap, cap, setCap }} />
-        <button disabled={busy} onClick={() => run({ action: 'update', mission, objective, endHour, dailyCap: cap, startHour, minGapS: minGap, maxGapS: maxGap }, 'Salvo.')} className="mt-3 w-full py-3 rounded-2xl bg-[#1531F5] text-white text-sm font-bold">Salvar</button>
+        <button disabled={busy} onClick={() => run({ action: 'update', mission, objective, endHour, dailyCap: cap, startHour, minGapS: minGap, maxGapS: maxGap }, 'Salvo.')} className="mt-3 w-full py-3 rounded-2xl bg-[var(--g-accent)] text-white text-sm font-bold">Salvar</button>
         {c.status !== 'ativa' && <button disabled={busy} onClick={async () => { if (await run({ action: 'remove' }, 'Campanha apagada.')) onBack(); }} className="mt-2 w-full py-2.5 rounded-2xl bg-black/[0.06] text-[#FF3B30] text-sm font-semibold">Apagar campanha</button>}
       </Card>
       {prof && <Profile phone={prof} onClose={() => setProf(null)} />}
@@ -271,7 +271,7 @@ export default function CampaignsTab() {
   return (
     <div className="space-y-4">
       <Card>
-        <SectionTitle title="Campanhas" hint="Nada é enviado sem uma campanha ativa. Respostas a quem escreve continuam sempre ligadas." right={<button onClick={() => setOpen(o => !o)} className="px-4 py-2 rounded-xl bg-[#1531F5] text-white text-sm font-bold">{open ? 'Fechar' : 'Nova campanha'}</button>} />
+        <SectionTitle title="Campanhas" hint="Nada é enviado sem uma campanha ativa. Respostas a quem escreve continuam sempre ligadas." right={<button onClick={() => setOpen(o => !o)} className="px-4 py-2 rounded-xl bg-[var(--g-accent)] text-white text-sm font-bold">{open ? 'Fechar' : 'Nova campanha'}</button>} />
         {open && (
           <div className="space-y-3">
             <input value={name} onChange={e => setName(e.target.value)} placeholder="Nome da campanha" className="w-full px-4 py-3 rounded-2xl bg-[#F6F7FB] text-sm" />
@@ -303,10 +303,10 @@ export default function CampaignsTab() {
               </div>
               <div className="mt-3 grid grid-cols-5 gap-1.5 text-center">
                 {([['Enviadas', c.funil.enviadas, ''], ['Responderam', c.funil.responderam, pct(c.funil.responderam, c.funil.enviadas)], ['Conversa', c.funil.conversa, pct(c.funil.conversa, c.funil.responderam)], ['Interesse', c.funil.interesse, pct(c.funil.interesse, c.funil.responderam)], ['Fechou', c.funil.fechou, pct(c.funil.fechou, c.funil.enviadas)]] as [string, number, string][]).map(([l, v, p]) => (
-                  <div key={l} className="rounded-xl bg-[#F6F7FB] py-2"><div className="text-[17px] font-bold tabular-nums text-[#0B0B12]">{v}</div><div className="text-[10px] text-[#5B5F70] leading-tight">{l}</div><div className="text-[10px] font-semibold text-[#1531F5]">{p || ' '}</div></div>
+                  <div key={l} className="rounded-xl bg-[#F6F7FB] py-2"><div className="text-[17px] font-bold tabular-nums text-[#0B0B12]">{v}</div><div className="text-[10px] text-[#5B5F70] leading-tight">{l}</div><div className="text-[10px] font-semibold text-[var(--g-accent)]">{p || ' '}</div></div>
                 ))}
               </div>
-              <p className="mt-2 text-xs font-semibold text-[#1531F5]">Abrir campanha</p>
+              <p className="mt-2 text-xs font-semibold text-[var(--g-accent)]">Abrir campanha</p>
             </button>
           </Card>
         </div>

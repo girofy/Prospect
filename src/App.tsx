@@ -1,6 +1,11 @@
 import GirofyLogo from './brand/GirofyLogo';
-import TodayCard from './ia/TodayCard';
-import FocoCard from './ia/FocoCard';
+import Home from './home/Home';
+import { Sidebar, MobileDock } from './ui/Nav';
+import CommandPalette from './ui/CommandPalette';
+import { useTheme, useFlag } from './ui/theme';
+import { SettingsGroup, SettingsRow } from './ui/Settings';
+import { Link2, BookOpen, Trophy, Download } from 'lucide-react';
+import { Switch } from './ia/ui';
 import IAHub from './ia/IAHub.tsx';
 import React, { useState, useEffect, useMemo, useCallback, useRef, useLayoutEffect } from 'react';
 import gsap from 'gsap';
@@ -159,6 +164,17 @@ export default function App() {
   });
 
   const [activeTab, setActiveTab] = useState<AppTab>('widgets');
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const theme = useTheme();
+  const [showGoals, setShowGoals] = useFlag('girofy_goals', true);
+  const [sideCollapsed, setSideCollapsed] = useFlag('girofy_side_collapsed', false);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPaletteOpen(o => !o); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   // Entrada suave de cada tela (GSAP): os blocos sobem e aparecem em sequência.
   const mainRef = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
@@ -950,8 +966,21 @@ export default function App() {
     return <DataDeletion onBack={() => navigateTo('/')} />;
   }
 
+  const goTab = (t: AppTab) => { setActiveTab(t); if (t === 'conversas') setMobilePane('list'); };
+  const abrirIA = (aba: string) => { try { localStorage.setItem('girofy_ia_tab', aba); } catch { /* sem storage */ } setActiveTab('ia'); };
+  const openContact = (phone: string) => { setSelectedPhone(phone); setActiveTab('conversas'); setMobilePane('chat'); };
+  const syncAll = () => {
+    fetchContacts();
+    if (selectedPhone) fetchMessages(selectedPhone);
+    fetchAuditLogs();
+    checkWhatsAppStatus();
+    showToast('Dados sincronizados');
+  };
+  const waitingCount = contacts.filter(c => c.status === 'aguardando_humano' || (c.unreadCount || 0) > 0).length;
+  const navBadges: Partial<Record<AppTab, number>> = { widgets: waitingCount };
+
   return (
-    <div className="min-h-screen bg-[#F6F7FB] text-[#0B0B12] font-sans flex flex-col selection:bg-[#1531F5] selection:text-white pb-24 sm:pb-8">
+    <div style={{ ['--g-side-w' as any]: sideCollapsed ? '72px' : '232px' }} className="g-shell min-h-screen bg-[var(--g-bg)] text-[var(--g-ink)] font-sans flex flex-col selection:bg-[var(--g-accent)] selection:text-white pb-24 sm:pb-8">
       
       {/* Toast Notification (iOS banner style with soft curves) */}
       {toastMessage && (
@@ -964,17 +993,18 @@ export default function App() {
       {/* APPLE FROSTED HEADER */}
       <header className="apple-header sticky top-0 z-40 px-4 sm:px-8 py-3.5 flex items-center justify-between gap-3">
         
-        <GirofyLogo />
+        <span className="sm:hidden"><GirofyLogo /></span>
+        <span className="hidden sm:block text-[15px] font-semibold g-ink">{({ widgets: 'Hoje', conversas: 'Conversas', ia: 'Agente', ajustes: 'Ajustes' } as Record<string, string>)[activeTab]}</span>
 
         {/* Right: Status Pill & Sync Refresh */}
         <div className="flex items-center gap-2.5 shrink-0">
           <button 
             onClick={() => setShowPairingModal(true)}
-            className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-white border border-black/[0.06] text-xs text-zinc-700 hover:border-black/[0.15] transition-all shadow-xs"
+            className="flex items-center gap-2 px-3 h-9 rounded-full g-surface border g-line text-xs g-ink transition-colors"
             title="Gerenciar conexão do WhatsApp e Pareamento"
           >
             <span className={`w-2.5 h-2.5 rounded-full ${pairingData.status === 'connected' ? 'bg-[#34C759]' : 'bg-[#FF6A00]'} animate-pulse`} />
-            <span className="font-semibold text-xs truncate max-w-[130px] sm:max-w-none">
+            <span className="font-semibold text-xs truncate max-w-[84px] sm:max-w-none">
               {pairingData.status === 'connected' 
                 ? (pairingData.activeGateway === 'direct_pairing' ? 'WhatsApp Celular' : 'Meta Oficial') 
                 : 'Conectar WhatsApp'}
@@ -982,82 +1012,28 @@ export default function App() {
           </button>
 
           <button
-            onClick={() => {
-              fetchContacts();
-              if (selectedPhone) fetchMessages(selectedPhone);
-              fetchAuditLogs();
-              checkWhatsAppStatus();
-              showToast('Dados sincronizados');
-            }}
-            className="w-9 h-9 rounded-full bg-white border border-black/[0.06] flex items-center justify-center text-zinc-600 hover:text-zinc-900 hover:bg-zinc-50 transition-all shadow-xs"
+            onClick={() => setPaletteOpen(true)}
+            className="h-9 px-3 rounded-full g-surface border g-line flex items-center gap-2 g-muted text-[13px]"
+            title="Buscar (Ctrl/Cmd + K)"
+            aria-label="Buscar conversas, telas e ações"
+          >
+            <Search className="w-4 h-4" />
+            <span className="hidden sm:inline">Buscar</span>
+            <kbd className="hidden md:inline text-[11px] border g-line rounded px-1">⌘K</kbd>
+          </button>
+
+          <button
+            onClick={syncAll}
+            className="w-9 h-9 rounded-full g-surface border g-line flex items-center justify-center g-muted hover:g-ink transition-colors"
             title="Atualizar conversas e status"
+            aria-label="Atualizar dados"
           >
             <RefreshCw className="w-4 h-4" />
           </button>
         </div>
       </header>
 
-      {/* DESKTOP TOP SEGMENTED BAR (Hidden on mobile) */}
-      <div className="hidden sm:block px-8 py-3 bg-white/70 border-b border-black/[0.06]">
-        <div className="max-w-7xl mx-auto flex items-center justify-between">
-          <div className="inline-flex p-1 bg-[#E5E5EA]/80 rounded-2xl text-xs font-semibold gap-1">
-            <button
-              onClick={() => setActiveTab('conversas')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl transition-all ${
-                activeTab === 'conversas' 
-                  ? 'bg-white text-[#0B0B12] shadow-sm font-bold' 
-                  : 'text-zinc-600 hover:text-zinc-900'
-              }`}
-            >
-              <MessageSquare className="w-4 h-4 text-[#1531F5]" />
-              <span>Conversas</span>
-              {contacts.length > 0 && (
-                <span className="text-[11px] px-2 py-0.5 bg-zinc-200 text-zinc-700 rounded-full font-bold">
-                  {contacts.length}
-                </span>
-              )}
-            </button>
-
-            <button
-              onClick={() => setActiveTab('widgets')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl transition-all ${
-                activeTab === 'widgets' 
-                  ? 'bg-white text-[#0B0B12] shadow-sm font-bold' 
-                  : 'text-zinc-600 hover:text-zinc-900'
-              }`}
-            >
-              <BarChart3 className="w-4 h-4 text-[#34C759]" />
-              <span>Início</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('ia')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl transition-all ${
-                activeTab === 'ia' 
-                  ? 'bg-white text-[#0B0B12] shadow-sm font-bold' 
-                  : 'text-zinc-600 hover:text-zinc-900'
-              }`}
-            >
-              <Cpu className="w-4 h-4 text-[#1531F5]" />
-              <span>Agente</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('ajustes')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl transition-all ${
-                activeTab === 'ajustes' 
-                  ? 'bg-white text-[#0B0B12] shadow-sm font-bold' 
-                  : 'text-zinc-600 hover:text-zinc-900'
-              }`}
-            >
-              <Settings className="w-4 h-4 text-zinc-700" />
-              <span>Ajustes</span>
-            </button>
-          </div>
-
-
-        </div>
-      </div>
+      <Sidebar active={activeTab} onSelect={goTab} badges={navBadges} collapsed={sideCollapsed} onToggle={() => setSideCollapsed(!sideCollapsed)} logo={<GirofyLogo />} />
 
       {/* MAIN VIEWPORT CONTAINER */}
       <main ref={mainRef} className="flex-1 max-w-7xl w-full mx-auto p-3.5 sm:p-6 flex flex-col gap-4">
@@ -1067,12 +1043,9 @@ export default function App() {
         {/* ========================================================================= */}
         {/* Only shown on main list view or when on widgets tab to keep phone organized */}
         {activeTab === 'widgets' && (
-          <section className="space-y-3.5">
-            
-            <TodayCard />
-            <FocoCard />
-
-          </section>
+          <div className="max-w-5xl mx-auto w-full">
+            <Home contacts={contacts} onOpen={openContact} showGame={showGoals} setShowGame={setShowGoals} />
+          </div>
         )}
 
         {/* ========================================================================= */}
@@ -1119,7 +1092,7 @@ export default function App() {
 
                   <button
                     onClick={() => setShowAddContactModal(true)}
-                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-[#1531F5] text-white hover:bg-[#0F25C9] shadow-xs transition-colors"
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-[var(--g-accent)] text-white hover:bg-[#0F25C9] shadow-xs transition-colors"
                   >
                     <Plus className="w-4 h-4" />
                     <span className="hidden sm:inline">Novo</span>
@@ -1135,7 +1108,7 @@ export default function App() {
                   value={searchQuery}
                   onChange={e => setSearchQuery(e.target.value)}
                   placeholder="Buscar por nome, telefone ou empresa..."
-                  className="w-full pl-11 pr-4 py-3 text-sm bg-[#F6F7FB] border border-black/[0.06] rounded-2xl text-[#0B0B12] placeholder-zinc-400 focus:outline-none focus:border-[#1531F5] focus:bg-white transition-all"
+                  className="w-full pl-11 pr-4 py-3 text-sm bg-[#F6F7FB] border border-black/[0.06] rounded-2xl text-[#0B0B12] placeholder-zinc-400 focus:outline-none focus:border-[var(--g-accent)] focus:bg-white transition-all"
                 />
               </div>
 
@@ -1212,7 +1185,7 @@ export default function App() {
                         }}
                         className={`p-3.5 sm:p-4 rounded-2xl cursor-pointer transition-all flex items-center gap-3.5 border ${
                           isSelected 
-                            ? 'bg-[#1531F5]/5 border-[#1531F5] shadow-xs' 
+                            ? 'bg-[var(--g-accent)]/5 border-[var(--g-accent)] shadow-xs' 
                             : 'bg-[#FAFAFC] border-black/[0.04] hover:bg-white hover:border-black/[0.1] hover:shadow-xs'
                         }`}
                       >
@@ -1222,7 +1195,7 @@ export default function App() {
                             ? 'bg-[#34C759]/15 text-[#248A3D]' 
                             : isHumanMode 
                               ? 'bg-[#FF6A00]/15 text-[#C97700]' 
-                              : 'bg-[#1531F5]/10 text-[#1531F5]'
+                              : 'bg-[var(--g-accent)]/10 text-[var(--g-accent)]'
                         }`}>
                           {contact.name.charAt(0).toUpperCase() || 'L'}
                         </div>
@@ -1249,7 +1222,7 @@ export default function App() {
                                 👤 Humano
                               </span>
                             ) : (
-                              <span className="text-[11px] font-bold text-[#1531F5] bg-[#1531F5]/10 px-2.5 py-0.5 rounded-full">
+                              <span className="text-[11px] font-bold text-[var(--g-accent)] bg-[var(--g-accent)]/10 px-2.5 py-0.5 rounded-full">
                                 ⚡ IA Ativa
                               </span>
                             )}
@@ -1283,7 +1256,7 @@ export default function App() {
                     {/* Back Button (Mobile only) */}
                     <button
                       onClick={() => setMobilePane('list')}
-                      className="md:hidden flex items-center gap-1.5 p-2 -ml-2 text-[#1531F5] hover:bg-black/[0.04] text-sm font-bold rounded-xl transition-colors"
+                      className="md:hidden flex items-center gap-1.5 p-2 -ml-2 text-[var(--g-accent)] hover:bg-black/[0.04] text-sm font-bold rounded-xl transition-colors"
                     >
                       <ChevronLeft className="w-5 h-5" />
                       <span>Voltar</span>
@@ -1291,7 +1264,7 @@ export default function App() {
 
                     {/* Active Contact Identity */}
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-11 h-11 rounded-2xl bg-[#1531F5]/10 text-[#1531F5] flex items-center justify-center font-extrabold text-base shrink-0 shadow-xs">
+                      <div className="w-11 h-11 rounded-2xl bg-[var(--g-accent)]/10 text-[var(--g-accent)] flex items-center justify-center font-extrabold text-base shrink-0 shadow-xs">
                         {activeContact.name.charAt(0).toUpperCase()}
                       </div>
                       <div className="min-w-0">
@@ -1321,7 +1294,7 @@ export default function App() {
                       {activeContact.agentState === 'human_takeover' ? (
                         <button
                           onClick={() => handleToggleAgentState('ai_active')}
-                          className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-xl bg-[#1531F5] text-white hover:bg-[#0F25C9] transition-all shadow-xs"
+                          className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-xl bg-[var(--g-accent)] text-white hover:bg-[#0F25C9] transition-all shadow-xs"
                           title="Reativar agente SDR da Girofy"
                         >
                           <Play className="w-3.5 h-3.5" />
@@ -1349,7 +1322,7 @@ export default function App() {
                       <button
                         key={idx}
                         onClick={() => setInputText(qr.text)}
-                        className="px-3.5 py-1.5 rounded-full bg-white border border-black/[0.08] hover:border-[#1531F5] text-zinc-700 whitespace-nowrap text-xs font-medium transition-all shadow-xs"
+                        className="px-3.5 py-1.5 rounded-full bg-white border border-black/[0.08] hover:border-[var(--g-accent)] text-zinc-700 whitespace-nowrap text-xs font-medium transition-all shadow-xs"
                       >
                         {qr.label}
                       </button>
@@ -1399,7 +1372,7 @@ export default function App() {
                               isLead
                                 ? 'bg-white border border-black/[0.08] text-[#0B0B12]'
                                 : isBot
-                                  ? 'bg-[#1531F5] text-white'
+                                  ? 'bg-[var(--g-accent)] text-white'
                                   : 'bg-[#0B0B12] text-white'
                             }`}>
                               {msg.text}
@@ -1429,7 +1402,7 @@ export default function App() {
                       onChange={e => setInputText(e.target.value)}
                       placeholder={`Responder a ${activeContact.name} no WhatsApp...`}
                       disabled={isSendingMessage}
-                      className="flex-1 px-4 py-3 text-sm bg-[#F6F7FB] border border-black/[0.08] rounded-2xl text-[#0B0B12] placeholder-zinc-400 focus:outline-none focus:border-[#1531F5] focus:bg-white transition-all"
+                      className="flex-1 px-4 py-3 text-sm bg-[#F6F7FB] border border-black/[0.08] rounded-2xl text-[#0B0B12] placeholder-zinc-400 focus:outline-none focus:border-[var(--g-accent)] focus:bg-white transition-all"
                     />
                     <div className="flex items-center gap-1.5 shrink-0">
                       <button
@@ -1445,7 +1418,7 @@ export default function App() {
                       <button
                         type="submit"
                         disabled={!inputText.trim() || isSendingMessage}
-                        className="px-5 py-3 rounded-2xl bg-[#1531F5] hover:bg-[#0F25C9] disabled:opacity-40 text-white font-bold text-xs flex items-center gap-1.5 transition-all shadow-sm"
+                        className="px-5 py-3 rounded-2xl bg-[var(--g-accent)] hover:bg-[#0F25C9] disabled:opacity-40 text-white font-bold text-xs flex items-center gap-1.5 transition-all shadow-sm"
                         title="Enviar via Gateway/Servidor configurado"
                       >
                         <Send className="w-4 h-4" />
@@ -1472,12 +1445,6 @@ export default function App() {
         {/* ========================================================================= */}
         {/* TAB 2: WIDGETS & MÉTRICAS (Modular iOS Dashboard) */}
         {/* ========================================================================= */}
-        {activeTab === 'widgets' && (
-          <div className="space-y-4">
-            
-          </div>
-        )}
-
         {/* ========================================================================= */}
         {/* TAB 3: MOTOR SDR GIROFY (Prompt, Sandbox & IA Rules) */}
         {/* ========================================================================= */}
@@ -1494,112 +1461,93 @@ export default function App() {
         {/* TAB 4: AJUSTES & META CLOUD API (Credentials & Webhook Setup) */}
         {/* ========================================================================= */}
         {activeTab === 'ajustes' && (
-          <div className="space-y-4 max-w-4xl mx-auto w-full">
-            
-            {/* Exportar conversas: hoje ou tudo, a qualquer momento */}
-            <div className="apple-widget p-5 sm:p-6 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h3 className="text-base font-bold text-[#0B0B12] tracking-tight">Exportar conversas</h3>
-                <p className="text-[13px] text-[#5B5F70]">Baixa um CSV com cada mensagem, empresa e quem falou.</p>
-              </div>
-              <div className="flex gap-2">
-                <button type="button" onClick={() => baixarExport('hoje')} className="px-4 h-10 rounded-full bg-[#1531F5] text-white text-[14px] font-semibold">Hoje</button>
-                <button type="button" onClick={() => baixarExport('tudo')} className="px-4 h-10 rounded-full bg-black/[0.06] text-[#0B0B12] text-[14px] font-semibold">Tudo</button>
-              </div>
+          <div className="space-y-6 max-w-2xl mx-auto w-full">
+            <div className="pt-1">
+              <h1 className="text-[34px] leading-tight font-bold tracking-tight g-ink">Ajustes</h1>
             </div>
 
-            {/* Atividade recente */}
-            <div className="apple-widget p-5 sm:p-6">
-              <div className="flex items-center justify-between mb-3">
-                <h3 className="text-base font-bold text-[#0B0B12] tracking-tight">Atividade recente</h3>
-                <button onClick={fetchAuditLogs} className="text-xs text-[#1531F5] font-bold">Atualizar</button>
+            <SettingsGroup title="Conexão">
+              <SettingsRow
+                icon={<Link2 className="w-[18px] h-[18px]" />}
+                label="WhatsApp"
+                hint={pairingData.status === 'connected' ? (pairingData.phoneNumber ? `Conectado · ${pairingData.phoneNumber}` : 'Conectado') : 'Desconectado. Toque para parear.'}
+                right={<span className={`w-2.5 h-2.5 rounded-full ${pairingData.status === 'connected' ? 'bg-[#34C759]' : 'bg-[#FF9500]'}`} aria-hidden />}
+                onClick={() => setShowPairingModal(true)}
+              />
+            </SettingsGroup>
+
+            <SettingsGroup title="Inteligência artificial">
+              <SettingsRow icon={<Cpu className="w-[18px] h-[18px]" />} label="Chaves e modelos" hint="Gemini, Groq e a ordem dos modelos" onClick={() => abrirIA('modelos')} />
+              <SettingsRow icon={<BookOpen className="w-[18px] h-[18px]" />} label="Base de conhecimento" hint="O que o agente sabe sobre a Girofy" onClick={() => abrirIA('conhecimento')} />
+            </SettingsGroup>
+
+            <SettingsGroup title="Aparência">
+              <div className="px-4 py-3">
+                <p className="text-[15px] font-medium g-ink mb-2.5">Tema</p>
+                <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl g-sunken-bg" role="radiogroup" aria-label="Tema">
+                  {([['auto', 'Automático'], ['light', 'Claro'], ['dark', 'Escuro']] as const).map(([v, l]) => (
+                    <button key={v} type="button" role="radio" aria-checked={theme.pref === v} onClick={() => theme.set(v)}
+                      className={`h-9 rounded-lg text-[14px] font-medium transition-colors ${theme.pref === v ? 'g-solid-bg g-ink shadow-sm' : 'g-muted'}`}>{l}</button>
+                  ))}
+                </div>
               </div>
-              <ul className="divide-y divide-black/[0.05]">
-                {auditLogs.slice(0, 10).map(log => (
-                  <li key={log.id} className="py-2.5">
-                    <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-500 font-mono">
-                      <span>{log.type}</span>
-                      <span>{new Date(log.timestamp).toLocaleTimeString('pt-BR')}</span>
-                    </div>
-                    <p className="text-[13px] text-zinc-700 leading-snug break-words line-clamp-3">{log.summary}</p>
-                  </li>
-                ))}
-                {auditLogs.length === 0 && <li className="py-4 text-center text-sm text-zinc-400">Sem atividade ainda. Envios e respostas aparecem aqui.</li>}
-              </ul>
-            </div>
+              <SettingsRow
+                icon={<Trophy className="w-[18px] h-[18px]" />}
+                label="Modo jogo"
+                hint="Nível, missões e conquistas na tela Hoje"
+                right={<Switch on={showGoals} onChange={setShowGoals} label="Modo jogo" />}
+              />
+            </SettingsGroup>
 
-            {/* Chaves da IA ficam na central de IA */}
-            <button
-              onClick={() => { try { localStorage.setItem('girofy_ia_tab', 'modelos'); } catch { /* sem storage */ } setActiveTab('ia'); }}
-              className="apple-widget w-full p-4 flex items-center justify-between text-left"
-            >
-              <span>
-                <span className="block text-sm font-bold text-[#0B0B12]">Chaves e modelos da IA</span>
-                <span className="block text-xs text-zinc-500">Gemini, Groq e ordem dos modelos ficam em IA, Modelos.</span>
-              </span>
-              <span className="text-[#1531F5] text-sm font-bold">Abrir</span>
-            </button>
+            <SettingsGroup title="Dados" hint="O arquivo abre no Excel, com acentos corretos.">
+              <SettingsRow
+                icon={<Download className="w-[18px] h-[18px]" />}
+                label="Exportar conversas"
+                hint="Cada mensagem, empresa e quem falou"
+                right={
+                  <span className="flex gap-2">
+                    <button type="button" onClick={() => baixarExport('hoje')} className="g-btn" style={{ height: 34, padding: '0 14px', fontSize: 13 }}>Hoje</button>
+                    <button type="button" onClick={() => baixarExport('tudo')} className="px-3.5 h-[34px] rounded-full g-sunken-bg g-ink text-[13px] font-semibold">Tudo</button>
+                  </span>
+                }
+              />
+            </SettingsGroup>
 
+            <SettingsGroup title="Atividade recente">
+              <details className="group">
+                <summary className="px-4 min-h-[60px] flex items-center justify-between cursor-pointer list-none">
+                  <span className="text-[15px] font-medium g-ink">{auditLogs.length ? `Últimos ${Math.min(auditLogs.length, 10)} eventos` : 'Sem atividade ainda'}</span>
+                  <button type="button" onClick={(e) => { e.preventDefault(); fetchAuditLogs(); }} className="text-[13px] font-semibold g-accent px-2 min-h-[44px]">Atualizar</button>
+                </summary>
+                <ul className="g-divide">
+                  {auditLogs.slice(0, 10).map(log => (
+                    <li key={log.id} className="px-4 py-2.5">
+                      <div className="flex items-center justify-between gap-2 text-[11px] g-muted font-mono">
+                        <span>{log.type}</span>
+                        <span>{new Date(log.timestamp).toLocaleTimeString('pt-BR')}</span>
+                      </div>
+                      <p className="text-[13px] g-ink leading-snug break-words line-clamp-3">{log.summary}</p>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            </SettingsGroup>
           </div>
         )}
       </main>
 
-      {/* ========================================================================= */}
-      {/* MOBILE BOTTOM DOCK (iOS Cupertino Tab Bar with Comfortable Tap Targets) */}
-      {/* ========================================================================= */}
-      <nav className="sm:hidden fixed bottom-0 left-0 right-0 apple-dock z-40 px-3 py-2 flex items-center justify-around shadow-xl">
-        
-        <button
-          onClick={() => {
-            setActiveTab('conversas');
-            setMobilePane('list');
-          }}
-          className={`flex flex-col items-center gap-1 py-1.5 px-3 rounded-2xl transition-all ${
-            activeTab === 'conversas' 
-              ? 'text-[#1531F5] font-bold' 
-              : 'text-zinc-500 hover:text-zinc-800 font-medium'
-          }`}
-        >
-          <MessageSquare className="w-6 h-6 stroke-[2]" />
-          <span className="text-[11px] tracking-tight">Conversas</span>
-        </button>
+      <MobileDock active={activeTab} onSelect={goTab} badges={navBadges} />
 
-        <button
-          onClick={() => setActiveTab('widgets')}
-          className={`flex flex-col items-center gap-1 py-1.5 px-3 rounded-2xl transition-all ${
-            activeTab === 'widgets' 
-              ? 'text-[#1531F5] font-bold' 
-              : 'text-zinc-500 hover:text-zinc-800 font-medium'
-          }`}
-        >
-          <BarChart3 className="w-6 h-6 stroke-[2]" />
-          <span className="text-[11px] tracking-tight">Início</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('ia')}
-          className={`flex flex-col items-center gap-1 py-1.5 px-3 rounded-2xl transition-all ${
-            activeTab === 'ia' 
-              ? 'text-[#1531F5] font-bold' 
-              : 'text-zinc-500 hover:text-zinc-800 font-medium'
-          }`}
-        >
-          <Cpu className="w-6 h-6 stroke-[2]" />
-          <span className="text-[11px] tracking-tight">Agente</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('ajustes')}
-          className={`flex flex-col items-center gap-1 py-1.5 px-3 rounded-2xl transition-all ${
-            activeTab === 'ajustes' 
-              ? 'text-[#1531F5] font-bold' 
-              : 'text-zinc-500 hover:text-zinc-800 font-medium'
-          }`}
-        >
-          <Settings className="w-6 h-6 stroke-[2]" />
-          <span className="text-[11px] tracking-tight">Ajustes</span>
-        </button>
-      </nav>
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        contacts={contacts}
+        onTab={goTab}
+        onContact={openContact}
+        onTheme={theme.cycle}
+        onSync={syncAll}
+        onWhatsApp={() => setShowPairingModal(true)}
+      />
 
       {/* ADD CONTACT MODAL */}
       {showAddContactModal && (
@@ -1623,7 +1571,7 @@ export default function App() {
                   value={newContactPhone}
                   onChange={e => setNewContactPhone(e.target.value)}
                   placeholder="Ex: 74988126578"
-                  className="w-full px-4 py-3 text-sm bg-[#F6F7FB] border border-black/[0.08] rounded-2xl text-[#0B0B12] focus:outline-none focus:border-[#1531F5]"
+                  className="w-full px-4 py-3 text-sm bg-[#F6F7FB] border border-black/[0.08] rounded-2xl text-[#0B0B12] focus:outline-none focus:border-[var(--g-accent)]"
                 />
               </div>
 
@@ -1636,7 +1584,7 @@ export default function App() {
                   value={newContactName}
                   onChange={e => setNewContactName(e.target.value)}
                   placeholder="Ex: Carlos Silva"
-                  className="w-full px-4 py-3 text-sm bg-[#F6F7FB] border border-black/[0.08] rounded-2xl text-[#0B0B12] focus:outline-none focus:border-[#1531F5]"
+                  className="w-full px-4 py-3 text-sm bg-[#F6F7FB] border border-black/[0.08] rounded-2xl text-[#0B0B12] focus:outline-none focus:border-[var(--g-accent)]"
                 />
               </div>
 
@@ -1649,7 +1597,7 @@ export default function App() {
                   value={newContactCompany}
                   onChange={e => setNewContactCompany(e.target.value)}
                   placeholder="Ex: Imobiliária Silva"
-                  className="w-full px-4 py-3 text-sm bg-[#F6F7FB] border border-black/[0.08] rounded-2xl text-[#0B0B12] focus:outline-none focus:border-[#1531F5]"
+                  className="w-full px-4 py-3 text-sm bg-[#F6F7FB] border border-black/[0.08] rounded-2xl text-[#0B0B12] focus:outline-none focus:border-[var(--g-accent)]"
                 />
               </div>
 
@@ -1663,7 +1611,7 @@ export default function App() {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 text-xs font-bold rounded-xl bg-[#1531F5] text-white hover:bg-[#0F25C9] shadow-xs"
+                  className="px-5 py-2.5 text-xs font-bold rounded-xl bg-[var(--g-accent)] text-white hover:bg-[#0F25C9] shadow-xs"
                 >
                   Adicionar Lead
                 </button>
@@ -1725,7 +1673,7 @@ export default function App() {
                     : 'text-zinc-500 hover:text-zinc-800'
                 }`}
               >
-                <span className="w-2 h-2 rounded-full bg-[#1531F5]" />
+                <span className="w-2 h-2 rounded-full bg-[var(--g-accent)]" />
                 <span className="truncate">Nuvem 24h Grátis</span>
               </button>
 
@@ -1817,8 +1765,8 @@ export default function App() {
                 )}
 
                 {/* Step-by-Step Free Cloud Guide */}
-                <div className="p-3.5 rounded-2xl bg-[#1531F5]/10 border border-[#1531F5]/20 space-y-2">
-                  <div className="text-xs font-bold text-[#1531F5] flex items-center gap-1.5">
+                <div className="p-3.5 rounded-2xl bg-[var(--g-accent)]/10 border border-[var(--g-accent)]/20 space-y-2">
+                  <div className="text-xs font-bold text-[var(--g-accent)] flex items-center gap-1.5">
                     <Cpu className="w-4 h-4" />
                     <span>Como ter seu WhatsApp 24h na Nuvem Grátis (R$ 0,00)</span>
                   </div>
@@ -1827,7 +1775,7 @@ export default function App() {
                   </p>
                   <ol className="text-[11px] text-zinc-600 space-y-1.5 list-decimal pl-4">
                     <li>No <strong>render.com</strong>, toque em <strong>+ New &gt; Web Service &gt; Existing Image</strong>.</li>
-                    <li>Imagem pública oficial: <code className="bg-white/80 px-1.5 py-0.5 rounded font-mono font-bold text-[11px] text-[#1531F5]">evoapicloud/evolution-api:v2.2.0</code></li>
+                    <li>Imagem pública oficial: <code className="bg-white/80 px-1.5 py-0.5 rounded font-mono font-bold text-[11px] text-[var(--g-accent)]">evoapicloud/evolution-api:v2.2.0</code></li>
                     <li>Adicione as variáveis de ambiente:
                       <div className="mt-1 space-y-0.5 font-mono text-[10px] text-zinc-700 bg-white/70 p-1.5 rounded">
                         <div>AUTHENTICATION_API_KEY = (crie uma chave longa e aleatória)</div>
@@ -1850,7 +1798,7 @@ export default function App() {
                       value={inputEvolutionUrl}
                       onChange={e => setInputEvolutionUrl(e.target.value)}
                       placeholder="Ex: https://meu-zap.koyeb.app"
-                      className="w-full px-3 py-2 text-xs font-mono bg-white border border-black/[0.08] rounded-xl text-[#0B0B12] focus:outline-none focus:border-[#1531F5]"
+                      className="w-full px-3 py-2 text-xs font-mono bg-white border border-black/[0.08] rounded-xl text-[#0B0B12] focus:outline-none focus:border-[var(--g-accent)]"
                     />
                   </div>
 
@@ -1863,7 +1811,7 @@ export default function App() {
                       value={inputEvolutionKey}
                       onChange={e => setInputEvolutionKey(e.target.value)}
                       placeholder="Ex: minhachave123"
-                      className="w-full px-3 py-2 text-xs font-mono bg-white border border-black/[0.08] rounded-xl text-[#0B0B12] focus:outline-none focus:border-[#1531F5]"
+                      className="w-full px-3 py-2 text-xs font-mono bg-white border border-black/[0.08] rounded-xl text-[#0B0B12] focus:outline-none focus:border-[var(--g-accent)]"
                     />
                   </div>
                 </div>
@@ -1879,13 +1827,13 @@ export default function App() {
                       value={inputPairPhone}
                       onChange={e => setInputPairPhone(e.target.value)}
                       placeholder="Ex: 74988126578"
-                      className="flex-1 px-4 py-3 text-sm font-mono bg-[#F6F7FB] border border-black/[0.08] rounded-2xl text-[#0B0B12] focus:outline-none focus:border-[#1531F5] focus:bg-white transition-all"
+                      className="flex-1 px-4 py-3 text-sm font-mono bg-[#F6F7FB] border border-black/[0.08] rounded-2xl text-[#0B0B12] focus:outline-none focus:border-[var(--g-accent)] focus:bg-white transition-all"
                     />
                     <button
                       type="button"
                       disabled={isRequestingCode}
                       onClick={() => handleRequestPairingCode()}
-                      className="px-4 py-3 rounded-2xl bg-[#1531F5] text-white text-xs font-bold hover:bg-[#0F25C9] transition-all shrink-0 disabled:opacity-50"
+                      className="px-4 py-3 rounded-2xl bg-[var(--g-accent)] text-white text-xs font-bold hover:bg-[#0F25C9] transition-all shrink-0 disabled:opacity-50"
                     >
                       {isRequestingCode ? 'Gerando...' : 'Gerar Código Real'}
                     </button>
@@ -1931,8 +1879,8 @@ export default function App() {
             {/* TAB 3: OFFICIAL META CLOUD API (PRESERVED) */}
             {pairingModalTab === 'meta_official' && (
               <div className="space-y-4">
-                <div className="p-3.5 rounded-2xl bg-[#1531F5]/10 border border-[#1531F5]/20 space-y-2">
-                  <div className="text-xs font-bold text-[#1531F5] flex items-center gap-1.5">
+                <div className="p-3.5 rounded-2xl bg-[var(--g-accent)]/10 border border-[var(--g-accent)]/20 space-y-2">
+                  <div className="text-xs font-bold text-[var(--g-accent)] flex items-center gap-1.5">
                     <ShieldCheck className="w-4 h-4" />
                     <span>Configuração Meta Cloud API Preservada</span>
                   </div>
@@ -1955,7 +1903,7 @@ export default function App() {
                     showToast('Meta Cloud API selecionada como canal de envio.');
                     setShowPairingModal(false);
                   }}
-                  className="w-full py-3.5 rounded-2xl bg-[#1531F5] text-white text-sm font-bold hover:bg-[#0F25C9] shadow-sm transition-all"
+                  className="w-full py-3.5 rounded-2xl bg-[var(--g-accent)] text-white text-sm font-bold hover:bg-[#0F25C9] shadow-sm transition-all"
                 >
                   Usar Meta Cloud API
                 </button>
@@ -2007,7 +1955,7 @@ export default function App() {
                     onClick={() => setCampaignCount(5)}
                     className={`py-3 px-4 rounded-2xl text-xs font-bold border transition-all flex flex-col items-center justify-center gap-0.5 ${
                       campaignCount === 5
-                        ? 'border-[#1531F5] bg-[#1531F5]/5 text-[#1531F5]'
+                        ? 'border-[var(--g-accent)] bg-[var(--g-accent)]/5 text-[var(--g-accent)]'
                         : 'border-black/[0.08] bg-[#F6F7FB] text-zinc-600'
                     }`}
                   >
@@ -2020,7 +1968,7 @@ export default function App() {
                     onClick={() => setCampaignCount(10)}
                     className={`py-3 px-4 rounded-2xl text-xs font-bold border transition-all flex flex-col items-center justify-center gap-0.5 ${
                       campaignCount === 10
-                        ? 'border-[#1531F5] bg-[#1531F5]/5 text-[#1531F5]'
+                        ? 'border-[var(--g-accent)] bg-[var(--g-accent)]/5 text-[var(--g-accent)]'
                         : 'border-black/[0.08] bg-[#F6F7FB] text-zinc-600'
                     }`}
                   >
@@ -2039,7 +1987,7 @@ export default function App() {
                   rows={3}
                   value={campaignCustomMsg}
                   onChange={e => setCampaignCustomMsg(e.target.value)}
-                  className="w-full px-4 py-3 text-xs bg-[#F6F7FB] border border-black/[0.08] rounded-2xl text-[#0B0B12] focus:outline-none focus:border-[#1531F5] focus:bg-white resize-none"
+                  className="w-full px-4 py-3 text-xs bg-[#F6F7FB] border border-black/[0.08] rounded-2xl text-[#0B0B12] focus:outline-none focus:border-[var(--g-accent)] focus:bg-white resize-none"
                 />
                 <span className="text-[11px] text-zinc-400 block mt-1">
                   Variáveis suportadas: <code>{'{nome}'}</code> e <code>{'{empresa}'}</code>.
@@ -2047,8 +1995,8 @@ export default function App() {
               </div>
 
               {/* Human SDR AI Guarantee Note */}
-              <div className="p-3.5 rounded-2xl bg-[#1531F5]/10 border border-[#1531F5]/20 space-y-1">
-                <div className="text-xs font-bold text-[#1531F5] flex items-center gap-1.5">
+              <div className="p-3.5 rounded-2xl bg-[var(--g-accent)]/10 border border-[var(--g-accent)]/20 space-y-1">
+                <div className="text-xs font-bold text-[var(--g-accent)] flex items-center gap-1.5">
                   <Bot className="w-4 h-4" />
                   <span>Respostas Humanas Enxutas (10 a 15 palavras)</span>
                 </div>
@@ -2131,14 +2079,14 @@ export default function App() {
 
             {/* Upload Area */}
             <div className="space-y-4 flex-1">
-              <label className="border-2 border-dashed border-[#1531F5]/30 hover:border-[#1531F5] hover:bg-[#1531F5]/5 transition-all rounded-3xl p-6 flex flex-col items-center justify-center cursor-pointer text-center bg-[#FAFAFC]">
+              <label className="border-2 border-dashed border-[var(--g-accent)]/30 hover:border-[var(--g-accent)] hover:bg-[var(--g-accent)]/5 transition-all rounded-3xl p-6 flex flex-col items-center justify-center cursor-pointer text-center bg-[#FAFAFC]">
                 <input
                   type="file"
                   accept="*/*"
                   onChange={handleFileUpload}
                   className="hidden"
                 />
-                <div className="w-12 h-12 rounded-2xl bg-[#1531F5]/10 text-[#1531F5] flex items-center justify-center mb-2.5">
+                <div className="w-12 h-12 rounded-2xl bg-[var(--g-accent)]/10 text-[var(--g-accent)] flex items-center justify-center mb-2.5">
                   <Upload className="w-6 h-6 stroke-[2]" />
                 </div>
                 <span className="text-sm font-bold text-[#0B0B12]">
@@ -2147,7 +2095,7 @@ export default function App() {
                 <span className="text-xs text-zinc-400 mt-1">
                   Aceita <strong>SVG, PDF, HTML, Planilha, TXT, CSV, JSON</strong>
                 </span>
-                <span className="text-[11px] text-[#1531F5] font-semibold mt-2 px-3 py-1 bg-white rounded-full border border-black/[0.06] shadow-xs">
+                <span className="text-[11px] text-[var(--g-accent)] font-semibold mt-2 px-3 py-1 bg-white rounded-full border border-black/[0.06] shadow-xs">
                   Extração automática de telefones, nomes, empresas e links
                 </span>
               </label>
@@ -2175,7 +2123,7 @@ export default function App() {
                   {parsedData.extractedLinks && parsedData.extractedLinks.length > 0 && (
                     <div className="p-3 bg-zinc-50 rounded-2xl border border-black/[0.06]">
                       <div className="text-[11px] font-bold text-zinc-600 mb-1.5 flex items-center gap-1">
-                        <LinkIcon className="w-3 h-3 text-[#1531F5]" />
+                        <LinkIcon className="w-3 h-3 text-[var(--g-accent)]" />
                         <span>Links e sites extraídos ({parsedData.extractedLinks.length}):</span>
                       </div>
                       <div className="flex flex-wrap gap-1 max-h-20 overflow-y-auto">
@@ -2201,7 +2149,7 @@ export default function App() {
                             parsedData.leads.forEach(l => { newMap[l.phone] = !allSelected; });
                             setSelectedLeadsToImport(newMap);
                           }}
-                          className="text-[#1531F5] hover:underline"
+                          className="text-[var(--g-accent)] hover:underline"
                         >
                           {parsedData.leads.every(l => selectedLeadsToImport[l.phone]) ? 'Desmarcar todos' : 'Marcar todos'}
                         </button>
@@ -2221,7 +2169,7 @@ export default function App() {
                                     [lead.phone]: e.target.checked
                                   }));
                                 }}
-                                className="w-4 h-4 rounded text-[#1531F5] focus:ring-0 cursor-pointer"
+                                className="w-4 h-4 rounded text-[var(--g-accent)] focus:ring-0 cursor-pointer"
                               />
                               <div className="flex-1 min-w-0 text-xs">
                                 <div className="font-bold text-[#0B0B12] truncate">
@@ -2231,7 +2179,7 @@ export default function App() {
                                   +{lead.phone} {lead.company ? `· ${lead.company}` : ''}
                                 </div>
                                 {lead.link && (
-                                  <div className="text-[10px] text-[#1531F5] truncate">
+                                  <div className="text-[10px] text-[var(--g-accent)] truncate">
                                     {lead.link}
                                   </div>
                                 )}
