@@ -306,7 +306,7 @@ export default function App() {
       setDateFormatted(now.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'short' }));
     };
     updateTime();
-    const interval = setInterval(updateTime, 1000);
+    const interval = setInterval(updateTime, 15000);
     return () => clearInterval(interval);
   }, []);
 
@@ -353,7 +353,7 @@ export default function App() {
       if (res.ok && contentType.includes('application/json')) {
         const data = await res.json();
         const list: Contact[] = Array.isArray(data) ? data : (data.contacts || []);
-        setContacts(list);
+        setContacts(prev => JSON.stringify(prev) === JSON.stringify(list) ? prev : list);
         if (list.length > 0 && !selectedPhone) {
           setSelectedPhone(list[0].phone);
         }
@@ -377,7 +377,7 @@ export default function App() {
       if (res.ok && contentType.includes('application/json')) {
         const data = await res.json();
         const list: ChatMessage[] = Array.isArray(data) ? data : (data.messages || []);
-        setMessages(list);
+        setMessages(prev => JSON.stringify(prev) === JSON.stringify(list) ? prev : list);
       }
     } catch (err) {
       console.error('[Messages Fetch Error]:', err);
@@ -675,14 +675,21 @@ export default function App() {
     fetchAuditLogs();
     fetchPairingStatus();
 
-    const interval = setInterval(() => {
+    // Não consulta o servidor com a aba escondida; atualiza na hora quando ela volta.
+    const refresh = () => {
+      if (document.hidden) return;
       fetchContacts();
       if (selectedPhone) {
         fetchMessages(selectedPhone);
       }
-    }, 5000);
+    };
+    const interval = setInterval(refresh, 10000);
+    document.addEventListener('visibilitychange', refresh);
 
-    return () => clearInterval(interval);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', refresh);
+    };
   }, [fetchConfig, fetchContacts, fetchMessages, checkWhatsAppStatus, fetchAuditLogs, fetchPairingStatus, selectedPhone]);
 
   // Whenever selected phone changes, fetch messages

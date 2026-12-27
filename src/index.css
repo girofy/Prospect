@@ -131,8 +131,8 @@ h1, h2, h3, .font-display { font-family: -apple-system, BlinkMacSystemFont, "SF 
 
 
 /* ---- Superfícies e texto do painel (g-*) ---- */
-.g-surface { background-color: var(--g-surface); -webkit-backdrop-filter: var(--g-glass-blur); backdrop-filter: var(--g-glass-blur); }
-.g-card { background-color: var(--g-surface); -webkit-backdrop-filter: var(--g-glass-blur); backdrop-filter: var(--g-glass-blur); border: 1px solid var(--g-line); border-radius: 22px; box-shadow: var(--g-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.5); }
+.g-surface { background-color: var(--g-surface); }
+.g-card { background-color: var(--g-surface); border: 1px solid var(--g-line); border-radius: 22px; box-shadow: var(--g-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.5); }
 .g-pop { background-color: var(--g-solid); -webkit-backdrop-filter: var(--g-glass-blur); backdrop-filter: var(--g-glass-blur); border: 1px solid var(--g-line); border-radius: 16px; box-shadow: 0 24px 60px -16px rgba(0, 0, 0, 0.35); }
 .g-scrim { background-color: var(--g-scrim); }
 .g-dock { background-color: var(--g-surface); -webkit-backdrop-filter: var(--g-glass-blur); backdrop-filter: var(--g-glass-blur); border-top: 1px solid var(--g-line); }

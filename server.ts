@@ -4,6 +4,7 @@ import { startReminders } from './api/lib/reminders';
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
+import zlib from 'zlib';
 import { fileURLToPath } from 'url';
 import apiHandler from './api/index';
 import { startProspector } from './api/lib/prospector';
@@ -35,6 +36,10 @@ const MIME_TYPES: Record<string, string> = {
   '.txt': 'text/plain; charset=utf-8',
 };
 
+const COMPRESSIBLE = /^(text\/|application\/(javascript|json)|image\/svg)/;
+const gzipCache = new Map<string, { mtime: number; data: Buffer }>();
+const wantsGzip = (res: http.ServerResponse) => /\bgzip\b/.test(String((res as any).req?.headers['accept-encoding'] || ''));
+
 function serveStatic(res: http.ServerResponse, filePath: string, defaultStatus = 200) {
   try {
     if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
@@ -42,8 +47,23 @@ function serveStatic(res: http.ServerResponse, filePath: string, defaultStatus =
     }
     const ext = path.extname(filePath).toLowerCase();
     const contentType = MIME_TYPES[ext] || 'application/octet-stream';
-    const data = fs.readFileSync(filePath);
-    res.writeHead(defaultStatus, { 'Content-Type': contentType });
+    let data: Buffer = fs.readFileSync(filePath);
+    // Arquivos em /assets têm hash no nome: o navegador pode guardar para sempre.
+    const headers: Record<string, string> = {
+      'Content-Type': contentType,
+      'Cache-Control': filePath.startsWith(path.join(DIST_DIR, 'assets') + path.sep) ? 'public, max-age=31536000, immutable' : 'no-cache',
+    };
+    if (COMPRESSIBLE.test(contentType)) {
+      headers['Vary'] = 'Accept-Encoding';
+      if (wantsGzip(res)) {
+        const mtime = fs.statSync(filePath).mtimeMs;
+        let hit = gzipCache.get(filePath);
+        if (!hit || hit.mtime !== mtime) gzipCache.set(filePath, hit = { mtime, data: zlib.gzipSync(data) });
+        data = hit.data;
+        headers['Content-Encoding'] = 'gzip';
+      }
+    }
+    res.writeHead(defaultStatus, headers);
     res.end(data);
     return true;
   } catch (err) {
@@ -63,7 +83,14 @@ const server = http.createServer(async (req, res) => {
   };
   resCompat.json = (data: any) => {
     res.setHeader('Content-Type', 'application/json');
-    res.end(JSON.stringify(data));
+    const body = JSON.stringify(data);
+    if (body && body.length > 1024 && wantsGzip(res)) {
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Vary', 'Accept-Encoding');
+      res.end(zlib.gzipSync(body));
+    } else {
+      res.end(body);
+    }
     return resCompat;
   };
   resCompat.send = (data: any) => {

@@ -2019,6 +2019,7 @@ function startReminders() {
 import http from "http";
 import fs2 from "fs";
 import path2 from "path";
+import zlib from "zlib";
 import { fileURLToPath } from "url";
 
 // api/_handlers/retomada.ts
@@ -4292,6 +4293,9 @@ var MIME_TYPES = {
   ".ttf": "font/ttf",
   ".txt": "text/plain; charset=utf-8"
 };
+var COMPRESSIBLE = /^(text\/|application\/(javascript|json)|image\/svg)/;
+var gzipCache = /* @__PURE__ */ new Map();
+var wantsGzip = (res) => /\bgzip\b/.test(String(res.req?.headers["accept-encoding"] || ""));
 function serveStatic(res, filePath, defaultStatus = 200) {
   try {
     if (!fs2.existsSync(filePath) || fs2.statSync(filePath).isDirectory()) {
@@ -4299,8 +4303,22 @@ function serveStatic(res, filePath, defaultStatus = 200) {
     }
     const ext = path2.extname(filePath).toLowerCase();
     const contentType = MIME_TYPES[ext] || "application/octet-stream";
-    const data = fs2.readFileSync(filePath);
-    res.writeHead(defaultStatus, { "Content-Type": contentType });
+    let data = fs2.readFileSync(filePath);
+    const headers = {
+      "Content-Type": contentType,
+      "Cache-Control": filePath.startsWith(path2.join(DIST_DIR, "assets") + path2.sep) ? "public, max-age=31536000, immutable" : "no-cache"
+    };
+    if (COMPRESSIBLE.test(contentType)) {
+      headers["Vary"] = "Accept-Encoding";
+      if (wantsGzip(res)) {
+        const mtime = fs2.statSync(filePath).mtimeMs;
+        let hit = gzipCache.get(filePath);
+        if (!hit || hit.mtime !== mtime) gzipCache.set(filePath, hit = { mtime, data: zlib.gzipSync(data) });
+        data = hit.data;
+        headers["Content-Encoding"] = "gzip";
+      }
+    }
+    res.writeHead(defaultStatus, headers);
     res.end(data);
     return true;
   } catch (err) {
@@ -4317,7 +4335,14 @@ var server = http.createServer(async (req, res) => {
   };
   resCompat.json = (data) => {
     res.setHeader("Content-Type", "application/json");
-    res.end(JSON.stringify(data));
+    const body2 = JSON.stringify(data);
+    if (body2 && body2.length > 1024 && wantsGzip(res)) {
+      res.setHeader("Content-Encoding", "gzip");
+      res.setHeader("Vary", "Accept-Encoding");
+      res.end(zlib.gzipSync(body2));
+    } else {
+      res.end(body2);
+    }
     return resCompat;
   };
   resCompat.send = (data) => {
