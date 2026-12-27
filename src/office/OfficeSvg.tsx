@@ -1,80 +1,206 @@
-// O escritório desenhado em SVG. Os números e os nomes nos balões vêm dos leads; o movimento é só ilustração.
-import { useEffect, useState } from 'react';
+// Escritório isométrico em SVG puro. Roda no navegador, não chama IA. Números e nomes vêm dos leads; andar e tomar café é só animação.
+import { memo, useEffect, useState } from 'react';
 
 export interface Posto { valor: number; nomes: string[] }
 interface Props { cacador: Posto; abordagem: Posto; retorno: Posto; previa: Posto; voce: Posto }
 
-const curto = (s: string) => (s.length > 20 ? `${s.slice(0, 19)}…` : s);
+// grade -> tela
+const P = (x: number, y: number, z = 0): [number, number] => [(x - y) * 32, (x + y) * 16 - z];
+const pts = (...v: [number, number][]) => v.map(p => p.join(',')).join(' ');
 
-function Mesa({ x, y, nome, legenda, cor, posto, i, passo }: { x: number; y: number; nome: string; legenda: string; cor: string; posto: Posto; i: number; passo: number }) {
-  const ocupado = posto.valor > 0;
-  const fala = posto.nomes.length ? curto(posto.nomes[passo % posto.nomes.length]) : '';
-  const vez = passo % 5 === i; // um balão por vez, para não poluir
+function Caixa({ x, y, w, d, h, z = 0, cores }: { x: number; y: number; w: number; d: number; h: number; z?: number; cores: [string, string, string] }) {
+  const [topo, esq, dir] = cores;
   return (
-    <g transform={`translate(${x} ${y})`}>
-      <ellipse cx="80" cy="142" rx="74" ry="9" fill="#000" opacity=".08" />
-      <g className={ocupado ? 'o-corpo' : 'o-dorme'} style={{ animationDelay: `${i * -0.7}s` }}>
-        <path d="M50 96c0-28 14-40 30-40s30 12 30 40z" fill={cor} />
-        <g className={ocupado ? 'o-cabeca' : ''} style={{ animationDelay: `${i * -1.3}s` }}>
-          <circle cx="80" cy="34" r="19" fill="#E8B894" />
-          <path d="M61 31c2-26 36-26 38 0-10-10-28-10-38 0z" fill="#111214" />
-          {ocupado ? (
-            <g className="o-pisca" style={{ animationDelay: `${i * -0.9}s` }}><circle cx="73" cy="36" r="2.4" fill="#111214" /><circle cx="87" cy="36" r="2.4" fill="#111214" /></g>
-          ) : <path d="M69 36h8M83 36h8" stroke="#111214" strokeWidth="2" />}
-        </g>
-      </g>
-      <rect x="54" y="70" width="52" height="30" rx="5" fill="#3A3D44" />
-      {ocupado && [76, 83, 90].map((ly, n) => <rect key={ly} x="61" y={ly} width="38" height="3" rx="1.5" fill="#4F8CFF" className="o-linha" style={{ animationDelay: `${n * 0.35 - i}s` }} />)}
-      <rect x="12" y="98" width="136" height="12" rx="6" fill="#C9C5BA" />
-      {ocupado && [38, 122].map((mx, n) => <circle key={mx} cx={mx} cy="96" r="7" fill="#E8B894" className="o-mao" style={{ animationDelay: `${n * 0.18}s` }} />)}
-      <path d="M24 110v30M136 110v30" stroke="#C9C5BA" strokeWidth="6" strokeLinecap="round" />
-      {!ocupado && <text x="106" y="20" fontSize="14" fill="currentColor" className="o-zzz">z z</text>}
-      {vez && fala && (
-        <g className="o-balao" key={passo}>
-          <rect x="6" y="-30" width="148" height="28" rx="14" fill="#fff" stroke="#4F8CFF" />
-          <text x="80" y="-11" textAnchor="middle" fontSize="12" fontWeight="600" fill="#111214">{fala}</text>
-        </g>
-      )}
-      <text x="80" y="166" textAnchor="middle" fontSize="15" fontWeight="700" fill="currentColor">{nome}</text>
-      <text x="80" y="185" textAnchor="middle" fontSize="12" fill="currentColor" opacity=".65">{posto.valor} {legenda}</text>
+    <g stroke="#14161c" strokeWidth="1" strokeLinejoin="round">
+      <polygon fill={esq} points={pts(P(x, y + d, z), P(x + w, y + d, z), P(x + w, y + d, z + h), P(x, y + d, z + h))} />
+      <polygon fill={dir} points={pts(P(x + w, y, z), P(x + w, y + d, z), P(x + w, y + d, z + h), P(x + w, y, z + h))} />
+      <polygon fill={topo} points={pts(P(x, y, z + h), P(x + w, y, z + h), P(x + w, y + d, z + h), P(x, y + d, z + h))} />
     </g>
   );
 }
 
-export default function OfficeSvg({ cacador, abordagem, retorno, previa, voce }: Props) {
-  const [passo, setPasso] = useState(0);
-  useEffect(() => {
-    const t = setInterval(() => { if (!document.hidden) setPasso(p => p + 1); }, 1800);
-    return () => clearInterval(t);
-  }, []);
-  const fluxo = 'M100 112 H560 C650 112 650 322 560 322 H210';
+const MADEIRA: [string, string, string] = ['#A8693A', '#7E4A28', '#94592F'];
+const BAIA: [string, string, string] = ['#D6D3C8', '#B3B0A4', '#C3C0B5'];
+const ESCURO: [string, string, string] = ['#3A3F4C', '#232730', '#2D313C'];
+
+interface Agente { nome: string; cor: string; cabelo: string; pele: string; gx: number; gy: number }
+const AGENTES: Agente[] = [
+  { nome: 'CAÇADOR', cor: '#1F4EEB', cabelo: '#2A1B12', pele: '#E8B894', gx: 0.4, gy: 0.3 },
+  { nome: 'ABORDAGEM', cor: '#2F9E6E', cabelo: '#111214', pele: '#A9714B', gx: 4.2, gy: 0.3 },
+  { nome: 'RETORNO', cor: '#D9822B', cabelo: '#8A4B22', pele: '#F0C8A8', gx: 8, gy: 0.3 },
+  { nome: 'PRÉVIA', cor: '#7A4FD1', cabelo: '#111214', pele: '#C98F66', gx: 2.6, gy: 5.2 },
+  { nome: 'VOCÊ', cor: '#2B2E38', cabelo: '#2A1B12', pele: '#C98F66', gx: 7.4, gy: 5.2 },
+];
+const CORREDOR = 3.9;
+const CAFE: [number, number] = [11.4, 2.4];
+const lugar = (a: Agente): [number, number] => [a.gx + 1.3, a.gy + 1.75];
+
+function Boneco({ a, andando, copo, sentado, dorme }: { a: Agente; andando?: boolean; copo?: boolean; sentado?: boolean; dorme?: boolean }) {
   return (
-    <svg viewBox="0 -36 660 456" className="w-full max-w-2xl mx-auto block h-auto g-ink" role="img" aria-label={`Escritório: ${cacador.valor} leads aprovados pelo Caçador, ${voce.valor} esperando você`}>
-      <style>{`
-        .o-corpo{animation:oc 2.2s ease-in-out infinite}@keyframes oc{50%{transform:translateY(-5px)}}
-        .o-dorme{animation:od 4s ease-in-out infinite}@keyframes od{50%{transform:translateY(4px)}}
-        .o-cabeca{animation:ok 5s ease-in-out infinite;transform-origin:80px 50px}@keyframes ok{20%{transform:rotate(-9deg)}55%{transform:rotate(8deg)}80%{transform:rotate(0)}}
-        .o-pisca{animation:op 3.4s infinite;transform-origin:80px 36px}@keyframes op{0%,92%,100%{transform:scaleY(1)}95%{transform:scaleY(.1)}}
-        .o-mao{animation:om .36s ease-in-out infinite alternate}@keyframes om{to{transform:translateY(-6px)}}
-        .o-linha{animation:ol 1.4s ease-in-out infinite;transform-origin:61px 0}@keyframes ol{0%{transform:scaleX(.1)}70%,100%{transform:scaleX(1)}}
-        .o-fluxo{animation:of 1s linear infinite}@keyframes of{to{stroke-dashoffset:-24}}
-        .o-zzz{animation:oz 2.6s ease-in-out infinite}@keyframes oz{from{opacity:0;transform:translateY(8px)}50%{opacity:.8}to{opacity:0;transform:translateY(-10px)}}
-        .o-balao{animation:ob .35s ease-out}@keyframes ob{from{opacity:0;transform:translateY(8px)}}
-        @media (prefers-reduced-motion:reduce){svg [class^=o-]{animation:none}.o-bilhete{display:none}}
-      `}</style>
-      <path d={fluxo} fill="none" stroke="#4F8CFF" strokeWidth="3" strokeDasharray="6 18" strokeLinecap="round" className="o-fluxo" opacity=".6" />
-      <Mesa x={20} y={10} i={0} passo={passo} nome="Caçador" posto={cacador} legenda="com material" cor="#1F4EEB" />
-      <Mesa x={250} y={10} i={1} passo={passo} nome="Abordagem" posto={abordagem} legenda="na fila" cor="#2F9E6E" />
-      <Mesa x={480} y={10} i={2} passo={passo} nome="Retorno" posto={retorno} legenda="esfriaram" cor="#D9822B" />
-      <Mesa x={370} y={220} i={3} passo={passo} nome="Prévia" posto={previa} legenda="dá pra montar" cor="#0F27B8" />
-      <Mesa x={130} y={220} i={4} passo={passo} nome="Você" posto={voce} legenda="para fechar" cor="#5A5E68" />
-      {[0, 3, 6].map(atraso => (
-        <g key={atraso} className="o-bilhete">
-          <rect x="-13" y="-9" width="26" height="18" rx="3" fill="#fff" stroke="#1F4EEB" strokeWidth="2" />
-          <path d="M-13-8L0 2 13-8" fill="none" stroke="#1F4EEB" strokeWidth="2" />
-          <animateMotion dur="9s" begin={`-${atraso}s`} repeatCount="indefinite" path={fluxo} />
+    <g shapeRendering="crispEdges">
+      <ellipse cx="0" cy="0" rx="13" ry="5" fill="#000" opacity=".25" />
+      {sentado ? (
+        <g><rect x="-2" y="-12" width="4" height="12" fill="#15171d" /><rect x="-12" y="-16" width="24" height="6" fill="#2D313C" /></g>
+      ) : (
+        <g><rect x="-7" y="-14" width="6" height="14" fill="#23262f" className={andando ? 'e-perna' : ''} /><rect x="1" y="-14" width="6" height="14" fill="#23262f" className={andando ? 'e-perna e-perna2' : ''} /></g>
+      )}
+      <g className={dorme ? 'e-dorme' : 'e-respira'} transform={sentado ? 'translate(0 -2)' : undefined}>
+        <rect x="-11" y="-36" width="22" height="23" rx="3" fill={a.cor} stroke="#14161c" />
+        <rect x="-15" y="-33" width="5" height="14" fill={a.cor} stroke="#14161c" className={sentado && !dorme ? 'e-mao' : ''} />
+        <rect x="10" y="-33" width="5" height="14" fill={a.cor} stroke="#14161c" className={sentado && !dorme ? 'e-mao e-mao2' : ''} />
+        <rect x="-8" y="-52" width="16" height="16" rx="3" fill={a.pele} stroke="#14161c" />
+        <rect x="-9" y="-55" width="18" height={sentado ? 14 : 8} rx="3" fill={a.cabelo} />
+        {!sentado && <g fill="#14161c"><rect x="-5" y="-45" width="3" height="3" /><rect x="3" y="-45" width="3" height="3" /></g>}
+        {copo && <g><rect x="13" y="-24" width="7" height="8" fill="#fff" stroke="#14161c" /><path d="M16-27q3-3 0-6" stroke="#fff" fill="none" className="e-vapor" /></g>}
+      </g>
+      {sentado && <rect x="-10" y="-30" width="20" height="17" rx="3" fill="#3A3F4C" stroke="#14161c" />}
+    </g>
+  );
+}
+
+const Cenario = memo(function Cenario() {
+  return (
+    <g>
+      <polygon points={pts(P(0, 0), P(13, 0), P(13, 8), P(0, 8))} fill="#3D4358" />
+      {Array.from({ length: 12 }, (_, i) => <polyline key={'x' + i} points={pts(P(i + 1, 0), P(i + 1, 8))} stroke="#474E66" />)}
+      {Array.from({ length: 7 }, (_, i) => <polyline key={'y' + i} points={pts(P(0, i + 1), P(13, i + 1))} stroke="#474E66" />)}
+      <polygon points={pts(P(0, 0), P(13, 0), P(13, 0, 90), P(0, 0, 90))} fill="#D9D3C3" stroke="#14161c" />
+      <polygon points={pts(P(0, 0), P(0, 8), P(0, 8, 90), P(0, 0, 90))} fill="#C8C1AF" stroke="#14161c" />
+      {[1.2, 5, 8.8].map(x => <polygon key={x} points={pts(P(x, 0, 38), P(x + 1.8, 0, 38), P(x + 1.8, 0, 76), P(x, 0, 76))} fill="#9FD2F2" stroke="#fff" strokeWidth="3" />)}
+      <g transform={`translate(${P(12, 0, 66)})`}><circle r="12" fill="#fff" stroke="#14161c" strokeWidth="2" /><path d="M0 0V-8" stroke="#14161c" strokeWidth="2" className="e-ponteiro" /><path d="M0 0H5" stroke="#14161c" strokeWidth="2" /></g>
+      {/* copa do café */}
+      <Caixa x={11.6} y={0.5} w={1} d={1.4} h={30} cores={MADEIRA} />
+      <Caixa x={11.8} y={0.8} w={0.6} d={0.6} h={24} z={30} cores={ESCURO} />
+      <g transform={`translate(${P(12.1, 1.3, 58)})`}><path d="M-4 0q4-5 0-10M4 2q4-5 0-10" stroke="#fff" strokeWidth="2" fill="none" className="e-vapor" /></g>
+      <Caixa x={12.2} y={6.6} w={0.6} d={0.6} h={16} cores={MADEIRA} />
+      <g transform={`translate(${P(12.5, 6.9, 16)})`} fill="#3E8E5A" stroke="#14161c"><rect x="-4" y="-30" width="8" height="30" rx="4" /><rect x="-14" y="-24" width="7" height="14" rx="3" /><rect x="7" y="-28" width="7" height="16" rx="3" /></g>
+    </g>
+  );
+});
+
+function Baia({ a, ligado }: { a: Agente; ligado: boolean }) {
+  const { gx: x, gy: y } = a;
+  const tela = (z: number): [number, number] => P(x + 0.8, y + 0.62, z);
+  return (
+    <g>
+      <Caixa x={x} y={y} w={3} d={0.14} h={34} cores={BAIA} />
+      <Caixa x={x} y={y + 0.14} w={0.14} d={2} h={34} cores={BAIA} />
+      <Caixa x={x + 0.45} y={y + 0.4} w={2.1} d={0.8} h={22} cores={MADEIRA} />
+      <Caixa x={x + 0.7} y={y + 0.55} w={1} d={0.1} h={24} z={24} cores={ESCURO} />
+      <polygon points={pts(tela(27), P(x + 1.6, y + 0.66, 27), P(x + 1.6, y + 0.66, 45), tela(45))} fill={ligado ? '#0E2A1E' : '#14161c'} />
+      {ligado && [31, 36, 41].map((z, i) => <polyline key={z} points={pts(P(x + 0.9, y + 0.66, z), P(x + 1.5, y + 0.66, z))} stroke="#4ADE80" strokeWidth="2" className="e-pisca" style={{ animationDelay: `${i * 0.3 + x}s` }} />)}
+      <Caixa x={x + 1.9} y={y + 0.55} w={0.35} d={0.3} h={5} z={22} cores={ESCURO} />
+    </g>
+  );
+}
+
+type Etapa = 'ida1' | 'ida2' | 'cafe' | 'volta1' | 'volta2';
+const ORDEM: Etapa[] = ['ida1', 'ida2', 'cafe', 'volta1', 'volta2'];
+const TEMPO: Record<Etapa, number> = { ida1: 1400, ida2: 2800, cafe: 2600, volta1: 2800, volta2: 1400 };
+
+// Um agente por vez levanta, vai pelo corredor até o café e volta.
+function useCafe() {
+  const [estado, setEstado] = useState<{ quem: number; etapa: Etapa | null }>({ quem: 0, etapa: null });
+  useEffect(() => {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const { quem, etapa } = estado;
+    const t = setTimeout(() => {
+      if (document.hidden) return setEstado({ ...estado });
+      if (!etapa) return setEstado({ quem, etapa: 'ida1' });
+      const prox = ORDEM[ORDEM.indexOf(etapa) + 1];
+      setEstado(prox ? { quem, etapa: prox } : { quem: (quem + 2) % AGENTES.length, etapa: null });
+    }, etapa ? TEMPO[etapa] : 2500);
+    return () => clearTimeout(t);
+  }, [estado]);
+  return estado;
+}
+
+function Andarilho({ a, etapa }: { a: Agente; etapa: Etapa }) {
+  const casa = lugar(a);
+  const destino: Record<Etapa, [number, number]> = { ida1: [casa[0], CORREDOR], ida2: [CAFE[0], CORREDOR], cafe: CAFE, volta1: [casa[0], CORREDOR], volta2: casa };
+  const [pos, setPos] = useState<[number, number]>(casa);
+  const [x, y] = destino[etapa];
+  useEffect(() => { const id = requestAnimationFrame(() => setPos([x, y])); return () => cancelAnimationFrame(id); }, [x, y]);
+  const [sx, sy] = P(pos[0], pos[1]);
+  return (
+    <g style={{ transform: `translate(${sx}px,${sy}px)`, transition: `transform ${TEMPO[etapa]}ms linear` }}>
+      <Boneco a={a} andando={etapa !== 'cafe'} copo={etapa === 'cafe' || etapa.startsWith('volta')} />
+    </g>
+  );
+}
+
+const curto = (s: string, n = 24) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+export default function OfficeSvg({ cacador, abordagem, retorno, previa, voce }: Props) {
+  const postos = [cacador, abordagem, retorno, previa, voce];
+  const legendas = ['com material', 'na fila', 'esfriaram', 'dá pra montar', 'para fechar'];
+  const { quem, etapa } = useCafe();
+  const [passo, setPasso] = useState(0);
+  useEffect(() => { const t = setInterval(() => !document.hidden && setPasso(p => p + 1), 2200); return () => clearInterval(t); }, []);
+
+  // O "terminal" lê os leads de cada mesa, três linhas por vez.
+  const linhas = [0, 1, 2].map(n => {
+    const i = (passo + n) % postos.length;
+    const p = postos[i];
+    return { i, texto: p.nomes.length ? curto(p.nomes[Math.floor((passo + n) / postos.length) % p.nomes.length], 20) : 'sem ninguém' };
+  });
+
+  const baia = (i: number) => {
+    const a = AGENTES[i];
+    const fora = etapa !== null && quem === i;
+    return (
+      <g key={a.nome}>
+        <Baia a={a} ligado={!fora && postos[i].valor > 0} />
+        {!fora && <g transform={`translate(${P(...lugar(a))})`}><Boneco a={a} sentado dorme={postos[i].valor === 0} /></g>}
+      </g>
+    );
+  };
+  const placa = (i: number) => {
+    const a = AGENTES[i];
+    const [x, y] = P(a.gx + 1.5, a.gy + 0.3, 84);
+    const estado = etapa !== null && quem === i ? 'no café' : postos[i].valor ? `${postos[i].valor} ${legendas[i]}` : 'parado';
+    return (
+      <g key={a.nome} transform={`translate(${x} ${y})`} fontFamily="ui-monospace,Menlo,monospace" textAnchor="middle" fill="#4ADE80">
+        <path d="M-6 17h12L0 24z" />
+        <rect x="-62" y="-18" width="124" height="35" rx="3" fill="#0B0D10" stroke="#4ADE80" strokeWidth="1.5" />
+        <text y="-4" fontSize="12" fontWeight="700">{a.nome}</text>
+        <text y="11" fontSize="11">{estado}</text>
+      </g>
+    );
+  };
+
+  return (
+    <div className="overflow-x-auto" ref={el => { if (el && !el.dataset.c) { el.dataset.c = '1'; el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2; } }}>
+      <svg viewBox="-272 -108 704 456" className="block w-full min-w-[620px] h-auto rounded-2xl" style={{ background: '#171A24' }} role="img" aria-label={`Escritório: ${cacador.valor} leads aprovados pelo Caçador, ${voce.valor} esperando você`}>
+        <style>{`
+          .e-respira{animation:er 2.6s ease-in-out infinite}@keyframes er{50%{transform:translateY(-1.5px)}}
+          .e-dorme{animation:ed 4s ease-in-out infinite}@keyframes ed{50%{transform:translateY(3px)}}
+          .e-mao{animation:em .34s steps(2) infinite}.e-mao2{animation-delay:.17s}@keyframes em{50%{transform:translateY(-4px)}}
+          .e-perna{animation:ep .44s steps(2) infinite}.e-perna2{animation-delay:.22s}@keyframes ep{50%{transform:translateY(-4px)}}
+          .e-pisca{animation:ei 1.2s steps(2) infinite}@keyframes ei{50%{opacity:.15}}
+          .e-vapor{animation:ev 1.8s ease-out infinite}@keyframes ev{from{opacity:0;transform:translateY(5px)}40%{opacity:.8}to{opacity:0;transform:translateY(-8px)}}
+          .e-ponteiro{animation:eg 12s linear infinite}@keyframes eg{to{transform:rotate(360deg)}}
+          @media (prefers-reduced-motion:reduce){svg [class^=e-]{animation:none!important}}
+        `}</style>
+        <Cenario />
+        {[0, 1, 2].map(baia)}
+        {etapa && <g key={quem}><Andarilho a={AGENTES[quem]} etapa={etapa} /></g>}
+        {[3, 4].map(baia)}
+        {[0, 1, 2, 3, 4].map(placa)}
+        <g fontFamily="ui-monospace,Menlo,monospace" fontSize="11">
+          <g transform="translate(-264 -100)">
+            <rect width="212" height="80" rx="4" fill="#0B0D10" stroke="#5B6478" />
+            <rect width="212" height="16" rx="4" fill="#3A4252" /><text x="8" y="12" fill="#fff">LEADS</text>
+            {linhas.map((l, n) => <text key={n} x="8" y={34 + n * 18} fill="#E5E7EB"><tspan fill={['#60A5FA', '#4ADE80', '#FBBF24', '#C4B5FD', '#fff'][l.i]}>{AGENTES[l.i].nome.slice(0, 5)}: </tspan>{l.texto}</text>)}
+          </g>
+          <g transform="translate(-264 272)">
+            <rect width="176" height="66" rx="4" fill="#0B0D10" stroke="#5B6478" />
+            <text x="8" y="17" fill="#fff">CONSUMO DESTA TELA</text>
+            <path d="M8 46H168" stroke="#4ADE80" strokeWidth="2" />
+            <text x="8" y="60" fill="#4ADE80">0 tokens de IA</text>
+          </g>
         </g>
-      ))}
-    </svg>
+      </svg>
+    </div>
   );
 }

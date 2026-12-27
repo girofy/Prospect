@@ -30,7 +30,7 @@ export default function Escritorio({ contacts, onOpen }: { contacts: Contact[]; 
     <div className="space-y-4 max-w-4xl mx-auto w-full">
       <section className="g-card p-3 sm:p-5 overflow-hidden">
         <OfficeSvg cacador={prontos} abordagem={status(['novo'])} retorno={status(['esfriou'])} previa={prontos} voce={status(['aguardando_humano', 'qualificado', 'reuniao_marcada'])} />
-        <p className="text-[12px] g-muted mt-2">Os números saem dos seus {ativos.length} leads. A animação é ilustração: nada aqui envia mensagem sozinho.</p>
+        <p className="text-[12px] g-muted mt-2">Os números saem dos seus {ativos.length} leads. Andar e tomar café é animação: nada aqui envia mensagem sozinho. No celular, arraste o desenho para os lados.</p>
       </section>
 
       <section className="g-card p-4 sm:p-5">
