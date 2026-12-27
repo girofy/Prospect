@@ -2,6 +2,7 @@ import GirofyLogo from './brand/GirofyLogo';
 import Home from './home/Home';
 import { Sidebar, MobileDock } from './ui/Nav';
 import CommandPalette from './ui/CommandPalette';
+import Escritorio from './office/Escritorio';
 import { useTheme, useFlag } from './ui/theme';
 import { SettingsGroup, SettingsRow } from './ui/Settings';
 import { Link2, BookOpen, Trophy, Download } from 'lucide-react';
@@ -61,7 +62,7 @@ import { parseFileForLeads, ExtractedLead, ParseResult } from './utils/fileLeadP
 // [RADIUS & BORDERS]: rounded-2xl (16px), rounded-3xl (24px), border-black/[0.06]
 // [ACCENT LOGIC]: #1531F5 (Apple Blue) & #34C759 (WhatsApp Green)
 
-export type AppTab = 'conversas' | 'widgets' | 'ia' | 'ajustes';
+export type AppTab = 'conversas' | 'widgets' | 'escritorio' | 'ia' | 'ajustes';
 
 export interface ChatMessage {
   id: string;
@@ -1001,7 +1002,7 @@ export default function App() {
       <header className="apple-header sticky top-0 z-40 px-4 sm:px-8 py-3.5 flex items-center justify-between gap-3">
         
         <span className="sm:hidden"><GirofyLogo /></span>
-        <span className="hidden sm:block text-[15px] font-semibold g-ink">{({ widgets: 'Hoje', conversas: 'Conversas', ia: 'Agente', ajustes: 'Ajustes' } as Record<string, string>)[activeTab]}</span>
+        <span className="hidden sm:block text-[15px] font-semibold g-ink">{({ widgets: 'Hoje', conversas: 'Conversas', escritorio: 'Escritório', ia: 'Agente', ajustes: 'Ajustes' } as Record<string, string>)[activeTab]}</span>
 
         {/* Right: Status Pill & Sync Refresh */}
         <div className="flex items-center gap-2.5 shrink-0">
@@ -1054,6 +1055,8 @@ export default function App() {
             <Home contacts={contacts} onOpen={openContact} showGame={showGoals} setShowGame={setShowGoals} />
           </div>
         )}
+
+        {activeTab === 'escritorio' && <Escritorio contacts={contacts} onOpen={openContact} />}
 
         {/* ========================================================================= */}
         {/* TAB 1: CONVERSAS & CRM (Clean Mobile-First Master/Detail Flow) */}
