@@ -16,7 +16,9 @@ export default function Escritorio({ contacts, onOpen }: { contacts: Contact[]; 
   const avaliados = useMemo(() => ativos.map(c => ({ c, ...avaliar(c) })).sort((a, b) => (b.fatos.fotos ?? 0) - (a.fatos.fotos ?? 0)), [ativos]);
   const lista = avaliados.filter(a => a.veredito === filtro);
   const conta = (v: Veredito) => avaliados.filter(a => a.veredito === v).length;
-  const status = (s: string[]) => ativos.filter(c => s.includes(c.status)).length;
+  const posto = (l: Contact[]) => ({ valor: l.length, nomes: l.slice(0, 8).map(c => c.company || c.name) });
+  const status = (s: string[]) => posto(ativos.filter(c => s.includes(c.status)));
+  const prontos = posto(avaliados.filter(a => a.veredito === 'pronto').map(a => a.c));
 
   // Estimativas de dezembro/2026, voz + linha para celular, dólar a R$ 5,50.
   const CAMINHOS = [{ nome: 'Pronto (ElevenLabs ou Retell)', de: 0.8, ate: 1.2 }, { nome: 'Construído (Gemini)', de: 0.5, ate: 0.5 }];
@@ -27,8 +29,8 @@ export default function Escritorio({ contacts, onOpen }: { contacts: Contact[]; 
   return (
     <div className="space-y-4 max-w-4xl mx-auto w-full">
       <section className="g-card p-3 sm:p-5 overflow-hidden">
-        <OfficeSvg cacador={conta('pronto')} abordagem={status(['novo'])} retorno={status(['esfriou'])} previa={conta('pronto')} voce={status(['aguardando_humano', 'qualificado', 'reuniao_marcada'])} />
-        <p className="text-[12px] g-muted mt-2">Os números saem dos seus {ativos.length} leads. Nada aqui envia mensagem sozinho.</p>
+        <OfficeSvg cacador={prontos} abordagem={status(['novo'])} retorno={status(['esfriou'])} previa={prontos} voce={status(['aguardando_humano', 'qualificado', 'reuniao_marcada'])} />
+        <p className="text-[12px] g-muted mt-2">Os números saem dos seus {ativos.length} leads. A animação é ilustração: nada aqui envia mensagem sozinho.</p>
       </section>
 
       <section className="g-card p-4 sm:p-5">
