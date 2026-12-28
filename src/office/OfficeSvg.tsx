@@ -169,33 +169,6 @@ function Gerente({ vez, ordem, cobrando }: { vez: number; ordem: string; cobrand
 
 const curto = (s: string, n = 24) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
-// Quem vai até a sua mesa quando um lead pede gente. Fica lá até você abrir ou adiar.
-const PORTA: [number, number] = [11.4, CORREDOR];
-const MESA_VOCE: [number, number] = [10.3, 6.4];
-function Mensageiro({ nome }: { nome: string }) {
-  const [chegou, setChegou] = useState(false);
-  const [andando, setAndando] = useState(true);
-  useEffect(() => {
-    const a = requestAnimationFrame(() => requestAnimationFrame(() => setChegou(true)));
-    const b = setTimeout(() => setAndando(false), 2600);
-    return () => { cancelAnimationFrame(a); clearTimeout(b); };
-  }, []);
-  const [sx, sy] = P(...(chegou ? MESA_VOCE : PORTA));
-  return (
-    <g style={{ transform: `translate(${sx}px,${sy}px)`, transition: 'transform 2500ms linear' }}>
-      <Boneco a={{ ...AGENTES[1], cor: '#B45309' }} andando={andando} />
-      {!andando && (
-        <g className="e-respira" fontFamily="ui-monospace,Menlo,monospace" textAnchor="middle">
-          <rect x="-78" y="-98" width="156" height="36" rx="8" fill="#FFF7E6" stroke="#F59E0B" strokeWidth="2" />
-          <path d="M-6-62h12L0-55z" fill="#F59E0B" />
-          <text y="-83" fontSize="11" fontWeight="700" fill="#111214">{curto(nome, 22)}</text>
-          <text y="-69" fontSize="11" fill="#7C4A03">quer falar com você</text>
-        </g>
-      )}
-    </g>
-  );
-}
-
 export default function OfficeSvg({ cacador, abordagem, retorno, previa, voce, pedido, semWhatsapp }: Props) {
   const postos = [cacador, abordagem, retorno, previa, voce];
   const legendas = ['com material', 'na fila', 'esfriaram', 'dá pra montar', 'para fechar'];
@@ -262,9 +235,7 @@ export default function OfficeSvg({ cacador, abordagem, retorno, previa, voce, p
         <Cafeteira />
         {turmas.map(t => t.etapa && <g key={t.quem}><Andarilho a={AGENTES[t.quem]} etapa={t.etapa} cafe={CAFE} /></g>)}
         {[3, 4].map(baia)}
-        {pedido && <polyline points={pts(P(...PORTA), P(...MESA_VOCE))} fill="none" stroke="#FBBF24" strokeWidth="3" strokeDasharray="4 8" />}
         {[0, 1, 2, 3, 4].map(placa)}
-        {pedido && <g key={pedido}><Mensageiro nome={pedido} /></g>}
         <Gerente vez={vez} ordem={ordens[vez]} cobrando={noCafe} />
         <g fontFamily="ui-monospace,Menlo,monospace" fontSize="11">
           <g transform="translate(-264 -100)">
