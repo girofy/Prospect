@@ -6,7 +6,8 @@ import OfficeSvg from './OfficeSvg';
 
 const ROTULO: Record<Veredito, string> = { pronto: 'Pronto para prévia', falta: 'Falta material', sem: 'Sem pesquisa' };
 
-export default function Escritorio({ contacts, onOpen }: { contacts: Contact[]; onOpen: (phone: string) => void }) {
+export default function Escritorio({ contacts, onOpen, semWhatsapp }: { contacts: Contact[]; onOpen: (phone: string) => void; semWhatsapp: boolean }) {
+  const [adiados, setAdiados] = useState<string[]>([]);
   const [filtro, setFiltro] = useState<Veredito>('pronto');
   const [quantos, setQuantos] = useState(10);
   const [reais, setReais] = useState(100);
@@ -15,6 +16,8 @@ export default function Escritorio({ contacts, onOpen }: { contacts: Contact[]; 
   const ativos = useMemo(() => contacts.filter(c => !c.optOutDetected && c.status !== 'bloqueado'), [contacts]);
   const avaliados = useMemo(() => ativos.map(c => ({ c, ...avaliar(c) })).sort((a, b) => (b.fatos.fotos ?? 0) - (a.fatos.fotos ?? 0)), [ativos]);
   const lista = avaliados.filter(a => a.veredito === filtro);
+  const pedidos = ativos.filter(c => c.status === 'aguardando_humano' && !adiados.includes(c.phone)).sort((a, b) => b.lastInteractionAt.localeCompare(a.lastInteractionAt));
+  const pedido = pedidos[0];
   const conta = (v: Veredito) => avaliados.filter(a => a.veredito === v).length;
   const posto = (l: Contact[]) => ({ valor: l.length, nomes: l.slice(0, 8).map(c => c.company || c.name) });
   const status = (s: string[]) => posto(ativos.filter(c => s.includes(c.status)));
@@ -28,8 +31,18 @@ export default function Escritorio({ contacts, onOpen }: { contacts: Contact[]; 
 
   return (
     <div className="space-y-4 max-w-4xl mx-auto w-full">
+      {semWhatsapp && <p role="alert" className="g-card p-4 text-[14px] font-medium g-ink" style={{ borderColor: '#EF4444' }}>WhatsApp desconectado. Nada entra nem sai até parear de novo em Ajustes.</p>}
+      {pedido && (
+        <section className="g-card p-4 flex flex-wrap items-center gap-3 justify-between" style={{ borderColor: '#F59E0B' }}>
+          <p className="text-[14px] g-ink"><b>{pedido.company || pedido.name}</b> está esperando você.{pedidos.length > 1 && <span className="g-muted"> Mais {pedidos.length - 1} na fila.</span>}</p>
+          <div className="flex gap-2">
+            <button onClick={() => onOpen(pedido.phone)} className="min-h-[40px] px-4 rounded-full text-[13px] font-semibold g-nav-on">Abrir conversa</button>
+            <button onClick={() => setAdiados([...adiados, pedido.phone])} className="min-h-[40px] px-4 rounded-full text-[13px] g-surface g-muted">Depois</button>
+          </div>
+        </section>
+      )}
       <section className="g-card p-3 sm:p-5 overflow-hidden">
-        <OfficeSvg cacador={prontos} abordagem={status(['novo'])} retorno={status(['esfriou'])} previa={prontos} voce={status(['aguardando_humano', 'qualificado', 'reuniao_marcada'])} />
+        <OfficeSvg cacador={prontos} abordagem={status(['novo'])} retorno={status(['esfriou'])} previa={prontos} voce={status(['aguardando_humano', 'qualificado', 'reuniao_marcada'])} pedido={pedido ? pedido.company || pedido.name : undefined} semWhatsapp={semWhatsapp} />
         <p className="text-[12px] g-muted mt-2">Os números saem dos seus {ativos.length} leads. Andar e tomar café é animação: nada aqui envia mensagem sozinho. No celular, arraste o desenho para os lados.</p>
       </section>
 

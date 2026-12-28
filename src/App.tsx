@@ -1056,7 +1056,7 @@ export default function App() {
           </div>
         )}
 
-        {activeTab === 'escritorio' && <Escritorio contacts={contacts} onOpen={openContact} />}
+        {activeTab === 'escritorio' && <Escritorio contacts={contacts} onOpen={openContact} semWhatsapp={pairingData.status !== 'connected'} />}
 
         {/* ========================================================================= */}
         {/* TAB 1: CONVERSAS & CRM (Clean Mobile-First Master/Detail Flow) */}

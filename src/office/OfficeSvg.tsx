@@ -2,7 +2,7 @@
 import { memo, useEffect, useState } from 'react';
 
 export interface Posto { valor: number; nomes: string[] }
-interface Props { cacador: Posto; abordagem: Posto; retorno: Posto; previa: Posto; voce: Posto }
+interface Props { cacador: Posto; abordagem: Posto; retorno: Posto; previa: Posto; voce: Posto; pedido?: string; semWhatsapp?: boolean }
 
 // grade -> tela
 const P = (x: number, y: number, z = 0): [number, number] => [(x - y) * 32, (x + y) * 16 - z];
@@ -131,7 +131,34 @@ function Andarilho({ a, etapa }: { a: Agente; etapa: Etapa }) {
 
 const curto = (s: string, n = 24) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
-export default function OfficeSvg({ cacador, abordagem, retorno, previa, voce }: Props) {
+// Quem vai até a sua mesa quando um lead pede gente. Fica lá até você abrir ou adiar.
+const PORTA: [number, number] = [11.4, CORREDOR];
+const MESA_VOCE: [number, number] = [10.3, 6.4];
+function Mensageiro({ nome }: { nome: string }) {
+  const [chegou, setChegou] = useState(false);
+  const [andando, setAndando] = useState(true);
+  useEffect(() => {
+    const a = requestAnimationFrame(() => requestAnimationFrame(() => setChegou(true)));
+    const b = setTimeout(() => setAndando(false), 2600);
+    return () => { cancelAnimationFrame(a); clearTimeout(b); };
+  }, []);
+  const [sx, sy] = P(...(chegou ? MESA_VOCE : PORTA));
+  return (
+    <g style={{ transform: `translate(${sx}px,${sy}px)`, transition: 'transform 2500ms linear' }}>
+      <Boneco a={{ ...AGENTES[1], cor: '#B45309' }} andando={andando} />
+      {!andando && (
+        <g className="e-respira" fontFamily="ui-monospace,Menlo,monospace" textAnchor="middle">
+          <rect x="-78" y="-98" width="156" height="36" rx="8" fill="#FFF7E6" stroke="#F59E0B" strokeWidth="2" />
+          <path d="M-6-62h12L0-55z" fill="#F59E0B" />
+          <text y="-83" fontSize="11" fontWeight="700" fill="#111214">{curto(nome, 22)}</text>
+          <text y="-69" fontSize="11" fill="#7C4A03">quer falar com você</text>
+        </g>
+      )}
+    </g>
+  );
+}
+
+export default function OfficeSvg({ cacador, abordagem, retorno, previa, voce, pedido, semWhatsapp }: Props) {
   const postos = [cacador, abordagem, retorno, previa, voce];
   const legendas = ['com material', 'na fila', 'esfriaram', 'dá pra montar', 'para fechar'];
   const { quem, etapa } = useCafe();
@@ -158,11 +185,13 @@ export default function OfficeSvg({ cacador, abordagem, retorno, previa, voce }:
   const placa = (i: number) => {
     const a = AGENTES[i];
     const [x, y] = P(a.gx + 1.5, a.gy + 0.3, 84);
-    const estado = etapa !== null && quem === i ? 'no café' : postos[i].valor ? `${postos[i].valor} ${legendas[i]}` : 'parado';
+    const erro = semWhatsapp && (i === 1 || i === 2); // quem depende do WhatsApp
+    const estado = erro ? 'sem WhatsApp' : etapa !== null && quem === i ? 'no café' : postos[i].valor ? `${postos[i].valor} ${legendas[i]}` : 'parado';
+    const cor = erro ? '#F87171' : i === 4 && pedido ? '#FBBF24' : postos[i].valor ? '#4ADE80' : '#9CA3AF';
     return (
-      <g key={a.nome} transform={`translate(${x} ${y})`} fontFamily="ui-monospace,Menlo,monospace" textAnchor="middle" fill="#4ADE80">
+      <g key={a.nome} transform={`translate(${x} ${y})`} fontFamily="ui-monospace,Menlo,monospace" textAnchor="middle" fill={cor} className={erro ? 'e-alerta' : ''}>
         <path d="M-6 17h12L0 24z" />
-        <rect x="-62" y="-18" width="124" height="35" rx="3" fill="#0B0D10" stroke="#4ADE80" strokeWidth="1.5" />
+        <rect x="-62" y="-18" width="124" height="35" rx="3" fill="#0B0D10" stroke={cor} strokeWidth="1.5" />
         <text y="-4" fontSize="12" fontWeight="700">{a.nome}</text>
         <text y="11" fontSize="11">{estado}</text>
       </g>
@@ -177,6 +206,7 @@ export default function OfficeSvg({ cacador, abordagem, retorno, previa, voce }:
           .e-dorme{animation:ed 4s ease-in-out infinite}@keyframes ed{50%{transform:translateY(3px)}}
           .e-mao{animation:em .34s steps(2) infinite}.e-mao2{animation-delay:.17s}@keyframes em{50%{transform:translateY(-4px)}}
           .e-perna{animation:ep .44s steps(2) infinite}.e-perna2{animation-delay:.22s}@keyframes ep{50%{transform:translateY(-4px)}}
+          .e-alerta{animation:ei 1s steps(2) infinite}
           .e-pisca{animation:ei 1.2s steps(2) infinite}@keyframes ei{50%{opacity:.15}}
           .e-vapor{animation:ev 1.8s ease-out infinite}@keyframes ev{from{opacity:0;transform:translateY(5px)}40%{opacity:.8}to{opacity:0;transform:translateY(-8px)}}
           .e-ponteiro{animation:eg 12s linear infinite}@keyframes eg{to{transform:rotate(360deg)}}
@@ -186,7 +216,9 @@ export default function OfficeSvg({ cacador, abordagem, retorno, previa, voce }:
         {[0, 1, 2].map(baia)}
         {etapa && <g key={quem}><Andarilho a={AGENTES[quem]} etapa={etapa} /></g>}
         {[3, 4].map(baia)}
+        {pedido && <polyline points={pts(P(...PORTA), P(...MESA_VOCE))} fill="none" stroke="#FBBF24" strokeWidth="3" strokeDasharray="4 8" />}
         {[0, 1, 2, 3, 4].map(placa)}
+        {pedido && <g key={pedido}><Mensageiro nome={pedido} /></g>}
         <g fontFamily="ui-monospace,Menlo,monospace" fontSize="11">
           <g transform="translate(-264 -100)">
             <rect width="212" height="80" rx="4" fill="#0B0D10" stroke="#5B6478" />
