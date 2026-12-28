@@ -9,6 +9,9 @@ import { foraDoExpediente } from './expediente';
 const TICK_MS = 60_000;
 const MAX_AGE_MS = 12 * 60 * 60_000; // lead que chamou há mais de 12 h não recebe resposta atrasada
 
+// Contatos sendo respondidos agora. A resposta ao vivo e esta fila usam a mesma trava, para o lead não receber duas.
+export const busy = new Set<string>();
+
 export async function markPending(phone: string): Promise<void> {
   const cfg = await db.getConfig();
   const list = new Set(cfg.aiPendingPhones || []);
@@ -25,12 +28,16 @@ let running = false;
 async function tick(): Promise<void> {
   if (running || foraDoExpediente()) return;
   running = true;
+  let meu = '';
   try {
     const cfg = await db.getConfig();
     if (cfg.autoReplyEnabled === false) return; // desligado em Ajustes
     const pending = cfg.aiPendingPhones || [];
     if (!pending.length) return;
     const phone = pending[0];
+    if (busy.has(phone)) return;
+    busy.add(phone);
+    meu = phone;
 
     const contact = await db.getContactByPhone(phone);
     if (!contact || contact.optOutDetected || contact.agentState !== 'ai_active') return drop(phone);
@@ -57,6 +64,7 @@ async function tick(): Promise<void> {
   } catch (err) {
     console.error('[Catchup] falhou:', err);
   } finally {
+    if (meu) busy.delete(meu);
     running = false;
   }
 }

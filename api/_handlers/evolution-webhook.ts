@@ -7,7 +7,7 @@ import { generateGirofyCommercialReply } from '../lib/gemini';
 import { sendEvolutionText, fetchEvolutionMedia, OPT_OUT_REGEX } from '../lib/evolution';
 import { getProspectStats } from '../lib/prospector';
 import { transcribeAudio } from '../lib/transcribe';
-import { markPending } from '../lib/catchup';
+import { markPending, busy } from '../lib/catchup';
 import { AUTO_RE, isClosing } from '../lib/campaigns';
 import { sendLeadReply } from '../lib/bubbles';
 import { isOwner, handleOwnerMessage, OWNER_PHONE } from '../lib/owner';
@@ -175,11 +175,11 @@ async function handleUpsert(d: any) {
   }
 
   // Uma resposta por vez por contato: mensagens que chegam juntas viram UMA resposta.
-  if (busy.has(phone)) { again.add(phone); return; }
+  // Se quem está respondendo é a fila de atrasados, espera ela terminar.
+  if (busy.has(phone)) { again.add(phone); setTimeout(() => { if (!busy.has(phone) && again.delete(phone)) void respond(phone).catch(e => console.error('[Evolution Webhook]', e)); }, 90_000); return; }
   await respond(phone, media);
 }
 
-const busy = new Set<string>();
 const again = new Set<string>();
 function looksAutomatic(text: string, history: ChatMessage[]): boolean {
   if (AUTO_RE.test(text) || isClosing(text)) return true;

@@ -496,9 +496,10 @@ export const db = {
     return new Set(res.data.map((r: any) => r.contact_phone).filter(Boolean));
   },
 
+  // Só lições de conversa que avançou: as de "esfriou" misturavam silêncio nosso com desinteresse da pessoa.
   // Lições mais recentes em forma de frase, para o prompt. Se a tabela ainda não existir, devolve [].
   async getTopLearnings(n: number): Promise<string[]> {
-    const res = await supabase().from('learnings').select('outcome, worked, failed, why').order('created_at', { ascending: false }).limit(n);
+    const res = await supabase().from('learnings').select('outcome, worked, failed, why').in('outcome', ['reuniao', 'passou_para_humano']).order('created_at', { ascending: false }).limit(n);
     if (res.error || !res.data) return [];
     return res.data.map((r: any) => `[${r.outcome}] funcionou: ${r.worked || '-'} | não funcionou: ${r.failed || '-'} | porquê: ${r.why || '-'}`);
   },
