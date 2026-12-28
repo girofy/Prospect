@@ -20,7 +20,7 @@ export default function Escritorio({ contacts, onOpen, semWhatsapp }: { contacts
   const pedidos = ativos.filter(c => c.status === 'aguardando_humano' && !adiados.includes(c.phone)).sort((a, b) => b.lastInteractionAt.localeCompare(a.lastInteractionAt));
   const pedido = pedidos[0];
   const conta = (v: Veredito) => avaliados.filter(a => a.veredito === v).length;
-  const posto = (l: Contact[]) => ({ valor: l.length, nomes: l.slice(0, 8).map(c => c.company || c.name) });
+  const posto = (l: Contact[]) => ({ valor: l.length });
   const status = (s: string[]) => posto(ativos.filter(c => s.includes(c.status)));
   const prontos = posto(aprovados.map(a => a.c));
 
@@ -51,7 +51,7 @@ export default function Escritorio({ contacts, onOpen, semWhatsapp }: { contacts
 
       <section className="g-card p-4 sm:p-5">
         <h2 className="text-[17px] font-semibold g-ink">Caçador</h2>
-        <p className="text-[13px] g-muted mb-3">Só passa quem tem 5 fotos ou mais, ramo e endereço anotados. Buscar empresas novas no mapa ainda não está ligado.</p>
+        <p className="text-[13px] g-muted mb-3">Passa quem tem ramo e endereço anotados. Quem tem mais fotos aparece primeiro. Buscar empresas novas no mapa ainda não está ligado.</p>
         <div className="flex gap-2 flex-wrap mb-3">
           {(Object.keys(ROTULO) as Veredito[]).map(v => (
             <button key={v} onClick={() => { setFiltro(v); setQuantos(10); }} aria-pressed={filtro === v} className={`min-h-[40px] px-3.5 rounded-full text-[13px] font-medium ${filtro === v ? 'g-nav-on' : 'g-muted g-surface'}`}>{ROTULO[v]} · {conta(v)}</button>
@@ -88,7 +88,7 @@ export default function Escritorio({ contacts, onOpen, semWhatsapp }: { contacts
           <ol className="list-decimal pl-5 space-y-2 text-[14px] g-ink">
             <li>“Oi, é da [empresa]? Aqui é o César, da Girofy. Você que cuida da divulgação aí?”</li>
             <li>“Procurei vocês no Google e não achei um site. Quem pesquisa preço ou horário acaba onde?” (pare e escute)</li>
-            <li>“Eu monto uma prévia com as fotos de vocês pra você ver como fica. Posso mandar no seu WhatsApp?”</li>
+            <li>“Eu monto uma prévia do site de vocês pra você ver como fica. Posso mandar no seu WhatsApp?”</li>
             <li>Se perguntar o preço: “R$ 1.200, metade quando aprovar e metade em 30 dias. Primeiro você vê.”</li>
           </ol>
           <p className="text-[13px] g-muted mt-2">Só use a frase 2 com quem realmente não tem site. Anote: atendeu, ouviu até o fim, quis a prévia.</p>

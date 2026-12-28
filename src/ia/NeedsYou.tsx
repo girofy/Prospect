@@ -24,7 +24,7 @@ export default function NeedsYou({ contacts, onOpen }: { contacts: Contact[]; on
       {waiting.length === 0 ? (
         <div className="flex items-center gap-3 mt-3 text-[15px] g-muted">
           <span className="w-8 h-8 rounded-full g-ok-bg flex items-center justify-center"><Check className="w-4 h-4" /></span>
-          Ninguém esperando. O agente cuida do resto.
+          Ninguém esperando você agora.
         </div>
       ) : (
         <ul className="mt-2 -mx-1.5">

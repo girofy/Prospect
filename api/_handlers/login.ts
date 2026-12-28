@@ -24,7 +24,8 @@ export default async function handler(req: any, res: any) {
 
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method Not Allowed' });
 
-  const ip = String(req.headers?.['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown').split(',')[0].trim();
+  // Endereço real da conexão. O cabeçalho X-Forwarded-For é escrito por quem chama e furava o limite.
+  const ip = String(req.socket?.remoteAddress || 'unknown');
   if (tooManyAttempts(ip)) {
     return res.status(429).json({ error: 'Muitas tentativas. Espere 15 minutos.' });
   }
@@ -37,5 +38,6 @@ export default async function handler(req: any, res: any) {
   if (!checkPassword(String(body.password || ''))) {
     return res.status(401).json({ error: 'Senha incorreta.' });
   }
+  attempts.delete(ip);
   return res.status(200).json({ token });
 }

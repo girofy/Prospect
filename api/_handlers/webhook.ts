@@ -11,7 +11,7 @@ import { generateGirofyCommercialReply } from '../lib/gemini';
 import { MetaWebhookPayload, ChatMessage, Contact } from '../lib/types';
 
 // Regex para detecção rigorosa de Opt-Out / Stop-words (LGPD e Anti-ban)
-const OPT_OUT_REGEX = /(não tenho interesse|nao tenho interesse|pare de mandar|para de mandar|remove meu contato|remover contato|tirar da lista|não me mande|nao me mande|denunciar|spam|sair|desinscrever|bloqueado|nunca mais)/i;
+import { OPT_OUT_REGEX } from '../lib/evolution';
 
 export default async function handler(req: any, res: any) {
   // Configuração restritiva de CORS para evitar abusos externos
@@ -47,7 +47,7 @@ export default async function handler(req: any, res: any) {
 
     // Se a Meta solicitou subscrição (Verificação oficial)
     if (mode === 'subscribe') {
-      if (token && token.trim() === verifyToken) {
+      if (verifyToken && token && token.trim() === verifyToken) {
         console.log('[Meta Webhook] Verificação concluída com sucesso.');
         res.setHeader('Content-Type', 'text/plain');
         return res.status(200).send(challenge || 'OK');

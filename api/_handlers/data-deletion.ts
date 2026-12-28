@@ -1,4 +1,5 @@
 import { db } from '../lib/db';
+import { isAuthorized } from '../lib/auth';
 
 export default async function handler(req: any, res: any) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -56,8 +57,10 @@ export default async function handler(req: any, res: any) {
       // Registra solicitação oficial
       const deletionReq = await db.createDeletionRequest(identifier, body?.notes);
 
-      // Executa exclusão real e definitiva no banco de dados
-      const result = await db.executeDataDeletion(identifier);
+      // Rota pública: só registra o pedido. Apagar exige o login do painel, senão qualquer um apagaria um lead sabendo o telefone.
+      const autorizado = isAuthorized(req);
+      if (autorizado) await db.executeDataDeletion(identifier);
+      else await db.addAuditLog({ type: 'status_change', summary: `Pedido de exclusão de dados recebido (${deletionReq.confirmationCode}). Aguardando você.` });
 
       const host = req.headers?.host || 'prospectfy.vercel.app';
       const protocol = req.headers?.['x-forwarded-proto'] || 'https';
@@ -68,9 +71,8 @@ export default async function handler(req: any, res: any) {
       return res.status(200).json({
         url: statusUrl,
         confirmation_code: deletionReq.confirmationCode,
-        status: 'completed',
-        deleted_records: result.deletedCount,
-        message: 'Dados excluídos com sucesso em cumprimento à LGPD.',
+        status: autorizado ? 'completed' : 'pending',
+        message: autorizado ? 'Dados excluídos.' : 'Pedido registrado. A exclusão é feita depois de conferirmos que o número é seu.',
       });
     } catch (err: any) {
       console.error('[Data Deletion Error]:', err);

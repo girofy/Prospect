@@ -19,7 +19,13 @@ const ownerTurns: { from: 'owner' | 'bot'; text: string }[] = [];
 type Pending = { type: 'resume' } | { type: 'send'; phone: string; name: string; text: string };
 
 export function isOwner(phone: string): boolean {
-  return last8(phone) === last8(OWNER_PHONE);
+  // Número inteiro (com DDD), com ou sem o 9. Só os 8 últimos dígitos deixavam outro DDD passar por dono.
+  const chave = (p: string) => {
+    let d = p.split('@')[0].replace(/\D/g, '');
+    if (d.length === 10 || d.length === 11) d = `55${d}`;
+    return d.length === 13 && d[4] === '9' ? d.slice(0, 4) + d.slice(5) : d;
+  };
+  return chave(phone) === chave(OWNER_PHONE);
 }
 
 const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();

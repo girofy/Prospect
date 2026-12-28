@@ -1,7 +1,7 @@
 // Escritório isométrico em SVG puro. Roda no navegador, não chama IA. Números e nomes vêm dos leads; o movimento é só animação.
 import { memo, useEffect, useState } from 'react';
 
-export interface Posto { valor: number; nomes: string[] }
+export interface Posto { valor: number }
 interface Props { cacador: Posto; abordagem: Posto; retorno: Posto; previa: Posto; voce: Posto; pedido?: string; semWhatsapp?: boolean }
 
 // grade -> tela
@@ -129,7 +129,7 @@ export default function OfficeSvg({ cacador, abordagem, retorno, previa, voce, p
 
   const q = (v: number, t: string, nada: string) => (v ? `${t}: ${v}` : nada);
   const ordens = [
-    q(cacador.valor, 'Conferir fotos', 'Achar lead com foto'),
+    q(cacador.valor, 'Conferir leads', 'Achar lead'),
     semWhatsapp ? 'Religar o WhatsApp' : q(abordagem.valor, 'Chamar a fila', 'Fila vazia'),
     semWhatsapp ? 'Religar o WhatsApp' : q(retorno.valor, 'Retomar frios', 'Ninguém esfriou'),
     q(previa.valor, 'Montar prévias', 'Sem prévia hoje'),

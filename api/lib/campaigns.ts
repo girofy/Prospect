@@ -112,7 +112,7 @@ export async function campaignStats() {
       }
       return { ...c, total: c.phones.length, naFila, funil: { enviadas, responderam, conversa, interesse, fechou } };
     }),
-    hoje: { enviadas: cfg.prospectDay ? cfg.prospectSentToday || 0 : 0 },
+    hoje: { enviadas: cfg.prospectDay === new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bahia' }).format(new Date()) ? cfg.prospectSentToday || 0 : 0 },
   };
 }
 

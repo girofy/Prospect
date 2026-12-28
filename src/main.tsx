@@ -1,11 +1,13 @@
 import './demo/boot';
-import {StrictMode, useEffect, useState, FormEvent} from 'react';
+import {Component, StrictMode, useEffect, useState, FormEvent, type ReactNode} from 'react';
+import './ui/InstallApp';
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
 import { initTheme } from './ui/theme';
 
 initTheme();
+if ('serviceWorker' in navigator && !import.meta.env.VITE_DEMO) navigator.serviceWorker.register('/sw.js').catch(() => {});
 
 const TOKEN_KEY = 'girofy_painel_token';
 
@@ -60,9 +62,9 @@ function LoginGate() {
       }
       try {
         const res = await window.fetch('/api/login', {method: 'GET'});
-        setAuthed(res.ok);
+        setAuthed(res.ok || res.status !== 401); // só 401 pede senha de novo; servidor fora vira aviso no painel
       } catch {
-        setAuthed(false);
+        setAuthed(true);
       }
       setReady(true);
     };
@@ -127,71 +129,24 @@ function LoginGate() {
   );
 }
 
-// Instalar no celular: Android/Chrome usa o evento; iPhone instala pelo menu Compartilhar.
-function InstallButton() {
-  const [deferred, setDeferred] = useState<any>(null);
-  const [installed, setInstalled] = useState(false);
-  const [ios, setIos] = useState(false);
-  const [showIosHelp, setShowIosHelp] = useState(false);
-
-  useEffect(() => {
-    const isStandalone = window.matchMedia('(display-mode: standalone)').matches || (navigator as any).standalone;
-    if (isStandalone) setInstalled(true);
-    setIos(/iphone|ipad|ipod/i.test(navigator.userAgent));
-    const onPrompt = (e: any) => {
-      e.preventDefault();
-      setDeferred(e);
-    };
-    const onInstalled = () => {
-      setInstalled(true);
-      setDeferred(null);
-    };
-    window.addEventListener('beforeinstallprompt', onPrompt);
-    window.addEventListener('appinstalled', onInstalled);
-    if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/sw.js').catch(() => {});
-    }
-    return () => {
-      window.removeEventListener('beforeinstallprompt', onPrompt);
-      window.removeEventListener('appinstalled', onInstalled);
-    };
-  }, []);
-
-  if (installed || (!deferred && !ios)) return null;
-
-  return (
-    <div style={{position: 'fixed', right: 12, bottom: 12, zIndex: 50}}>
-      {ios && !deferred ? (
-        <button
-          onClick={() => setShowIosHelp(v => !v)}
-          style={{padding: '10px 14px', borderRadius: 999, border: 0, background: '#0b5cad', color: '#fff', fontWeight: 600, boxShadow: '0 4px 14px rgba(0,0,0,.2)'}}
-        >
-          Instalar app
-        </button>
-      ) : (
-        <button
-          onClick={async () => {
-            deferred.prompt();
-            await deferred.userChoice;
-            setDeferred(null);
-          }}
-          style={{padding: '10px 14px', borderRadius: 999, border: 0, background: '#0b5cad', color: '#fff', fontWeight: 600, boxShadow: '0 4px 14px rgba(0,0,0,.2)'}}
-        >
-          Instalar app
-        </button>
-      )}
-      {showIosHelp && (
-        <div style={{marginTop: 8, maxWidth: 240, background: '#fff', borderRadius: 12, padding: 12, fontSize: 13, boxShadow: '0 4px 14px rgba(0,0,0,.15)'}}>
-          No iPhone: toque em Compartilhar e depois em "Adicionar à Tela de Início".
-        </div>
-      )}
-    </div>
-  );
+// Um erro numa tela mostra um aviso, em vez de deixar o painel em branco.
+class Protecao extends Component<{children: ReactNode}, {erro: boolean}> {
+  declare props: {children: ReactNode};
+  state = {erro: false};
+  static getDerivedStateFromError() { return {erro: true}; }
+  render() {
+    if (!this.state.erro) return this.props.children;
+    return (
+      <div role="alert" style={{minHeight: '100dvh', display: 'grid', placeContent: 'center', gap: 16, padding: 24, textAlign: 'center', fontFamily: 'system-ui, sans-serif'}}>
+        <p>Esta tela deu erro. Seus dados continuam salvos.</p>
+        <button onClick={() => location.reload()} style={{padding: 12, borderRadius: 10, border: 0, background: '#111214', color: '#fff', fontSize: 16}}>Recarregar</button>
+      </div>
+    );
+  }
 }
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    {import.meta.env.VITE_DEMO ? <App /> : <LoginGate />}
-    <InstallButton />
+    <Protecao>{import.meta.env.VITE_DEMO ? <App /> : <LoginGate />}</Protecao>
   </StrictMode>,
 );

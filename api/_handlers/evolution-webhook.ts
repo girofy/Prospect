@@ -84,7 +84,9 @@ async function handleUpsert(d: any) {
     } as ChatMessage);
     // Você entrou na conversa: o robô se cala neste contato para os dois não falarem juntos.
     const mine = await db.getContactByPhone(phone);
-    if (mine && mine.agentState === 'ai_active') await db.saveContact({ ...mine, agentState: 'human_takeover' });
+    if (mine && (mine.agentState === 'ai_active' || mine.status === 'aguardando_humano')) {
+      await db.saveContact({ ...mine, agentState: mine.agentState === 'ai_active' ? 'human_takeover' : mine.agentState, status: mine.status === 'aguardando_humano' ? 'em_conversa' : mine.status });
+    }
     return;
   }
 
@@ -165,6 +167,12 @@ async function handleUpsert(d: any) {
   }
 
   await alertOwnerIfHot(phone, contact.name, aiInput);
+
+  // Resposta automática desligada em Ajustes: guarda a mensagem e deixa o lead esperando você.
+  if ((await db.getConfig()).autoReplyEnabled === false) {
+    await db.saveContact({ ...contact, status: 'aguardando_humano', lastInteractionAt: now });
+    return;
+  }
 
   // Uma resposta por vez por contato: mensagens que chegam juntas viram UMA resposta.
   if (busy.has(phone)) { again.add(phone); return; }
@@ -256,7 +264,8 @@ export default async function handler(req: any, res: any) {
 
   const token = new URL(req.url || '/', 'http://localhost').searchParams.get('token');
   const expected = process.env.EVOLUTION_WEBHOOK_TOKEN;
-  if (expected && token !== expected) {
+  if (!expected) console.error('[Evolution Webhook] EVOLUTION_WEBHOOK_TOKEN não configurado: mensagens recusadas.');
+  if (!expected || token !== expected) {
     return res.status(401).json({ error: 'Token inválido' });
   }
 

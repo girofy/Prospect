@@ -110,9 +110,9 @@ export default function Home({ contacts, onOpen, showGame, setShowGame }: { cont
   for (let i = days.length - 1; i >= 0; i--) { if (days[i].ab > 0) streak++; else if (days[i].isToday) continue; else break; }
 
   const missions = [
-    { t: `Enviar ${m.agente.teto_diario} abordagens`, now: m.agente.enviados_hoje, goal: m.agente.teto_diario, xp: 20 },
-    { t: 'Zerar quem espera você', now: m.aguardando_voce === 0 ? 1 : 0, goal: 1, xp: 30, note: m.aguardando_voce ? `${m.aguardando_voce} esperando` : undefined },
-    { t: 'Conseguir uma resposta', now: Math.min(1, respHoje), goal: 1, xp: 30 },
+    { t: `Enviar ${m.agente.teto_diario} abordagens`, now: m.agente.enviados_hoje, goal: m.agente.teto_diario },
+    { t: 'Zerar quem espera você', now: m.aguardando_voce === 0 ? 1 : 0, goal: 1, note: m.aguardando_voce ? `${m.aguardando_voce} esperando` : undefined },
+    { t: 'Conseguir uma resposta', now: Math.min(1, respHoje), goal: 1 },
   ];
 
   const achievements = [
@@ -160,7 +160,7 @@ export default function Home({ contacts, onOpen, showGame, setShowGame }: { cont
         </section>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-2 items-start">
+      <div className="grid gap-4 grid-cols-[minmax(0,1fr)] lg:grid-cols-[repeat(2,minmax(0,1fr))] items-start">
         <NeedsYou contacts={contacts} onOpen={onOpen} />
 
         {showGame && (
@@ -172,7 +172,7 @@ export default function Home({ contacts, onOpen, showGame, setShowGame }: { cont
                   <li key={x.t}>
                     <div className="flex items-center justify-between gap-3 text-[15px]">
                       <span className={done ? 'g-ink font-medium' : 'g-ink'}>{x.t}</span>
-                      <span className={`text-[12px] tabular-nums ${done ? 'g-ok-text' : 'g-muted'}`}>{done ? 'feita' : x.note || `+${x.xp} XP`}</span>
+                      <span className={`text-[12px] tabular-nums ${done ? 'g-ok-text' : 'g-muted'}`}>{done ? 'feita' : x.note || `${x.now}/${x.goal}`}</span>
                     </div>
                     <div className="mt-2 h-1.5 rounded-full g-track overflow-hidden" role="progressbar" aria-valuenow={Math.min(x.now, x.goal)} aria-valuemin={0} aria-valuemax={x.goal} aria-label={x.t}>
                       <div className={`h-full rounded-full ${done ? 'g-ok-fill' : 'g-fill'}`} style={{ width: `${Math.min(100, (x.now / Math.max(1, x.goal)) * 100)}%`, transition: 'width .6s ease' }} />
