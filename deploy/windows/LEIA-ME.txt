@@ -1,0 +1,8 @@
+GIROFY NO NOTEBOOK (Windows 10)
+
+1. Extraia o zip numa pasta.
+2. Clique duas vezes em instalar.bat.
+3. Quando abrirem os blocos de notas, cole os valores do Render, salve e feche.
+4. No fim, abra C:\girofy\iniciar.bat. O painel abre em http://localhost:3000
+
+As duas janelas pretas precisam ficar abertas. Fechou, parou.
