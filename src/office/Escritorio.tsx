@@ -43,7 +43,7 @@ export default function Escritorio({ contacts, onOpen, semWhatsapp }: { contacts
       )}
       <section className="g-card p-3 sm:p-5 overflow-hidden">
         <OfficeSvg cacador={prontos} abordagem={status(['novo'])} retorno={status(['esfriou'])} previa={prontos} voce={status(['aguardando_humano', 'qualificado', 'reuniao_marcada'])} pedido={pedido ? pedido.company || pedido.name : undefined} semWhatsapp={semWhatsapp} />
-        <p className="text-[12px] g-muted mt-2">Os números saem dos seus {ativos.length} leads. Andar e tomar café é animação: nada aqui envia mensagem sozinho. No celular, arraste o desenho para os lados.</p>
+        <p className="text-[12px] g-muted mt-2">Os números saem dos seus {ativos.length} leads. O Gerente e o café são animação, com tarefas tiradas desses números: nada aqui envia mensagem sozinho. No celular, arraste o desenho para os lados.</p>
       </section>
 
       <section className="g-card p-4 sm:p-5">
@@ -65,19 +65,13 @@ export default function Escritorio({ contacts, onOpen, semWhatsapp }: { contacts
               </div>
               <div className="flex gap-2">
                 <button onClick={() => onOpen(c.phone)} className="min-h-[40px] px-3 rounded-full text-[13px] g-surface g-ink">Abrir conversa</button>
-                <label className="min-h-[40px] px-3 rounded-full text-[13px] font-semibold g-nav-on inline-flex items-center cursor-pointer focus-within:ring-2">
-                  Criar prévia
-                  <input type="file" accept="image/*" multiple className="sr-only" onChange={async e => {
-                    const arquivos = Array.from((e.target.files ?? []) as ArrayLike<File>); e.target.value = '';
-                    if (arquivos.length) baixar(await montarPrevia(c, fatos, arquivos), c.company || c.name);
-                  }} />
-                </label>
+                <button onClick={async () => baixar(await montarPrevia(c, fatos), c.company || c.name)} className="min-h-[40px] px-3 rounded-full text-[13px] font-semibold g-nav-on">Criar prévia</button>
               </div>
             </li>
           ))}
         </ul>
         {lista.length > quantos && <button onClick={() => setQuantos(quantos + 20)} className="mt-2 min-h-[40px] text-[13px] g-muted">Mostrar mais ({lista.length - quantos})</button>}
-        <p className="text-[12px] g-muted mt-2">“Criar prévia” pede as fotos (a primeira vira capa) e baixa o site pronto, sem gastar IA. Publicar no seu domínio é a próxima etapa.</p>
+        <p className="text-[12px] g-muted mt-2">“Criar prévia” monta o site na hora, com arte de modelo, sem foto sua e sem gastar IA. Publicar no seu domínio é a próxima etapa.</p>
       </section>
 
       <section className="g-card p-4 sm:p-5">
