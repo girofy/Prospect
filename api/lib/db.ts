@@ -44,7 +44,7 @@ export interface AppConfig {
 
 const DEFAULT_CONFIG: AppConfig = {
   metaPhoneNumberId: '1221241567748320',
-  webhookVerifyToken: 'impossivel2008',
+  webhookVerifyToken: '',
   geminiModel: 'gemini-3.6-flash',
   autoReplyEnabled: true,
   activeGateway: 'direct_pairing',
