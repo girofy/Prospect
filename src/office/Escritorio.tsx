@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { Contact } from '../App';
 import { avaliar, type Veredito } from './score';
-import { montarPrevia, baixar } from './previa';
+import Previas from './Previas';
 import OfficeSvg from './OfficeSvg';
 
 const ROTULO: Record<Veredito, string> = { pronto: 'Pronto para prévia', falta: 'Falta material', sem: 'Sem pesquisa' };
@@ -15,13 +15,14 @@ export default function Escritorio({ contacts, onOpen, semWhatsapp }: { contacts
 
   const ativos = useMemo(() => contacts.filter(c => !c.optOutDetected && c.status !== 'bloqueado'), [contacts]);
   const avaliados = useMemo(() => ativos.map(c => ({ c, ...avaliar(c) })).sort((a, b) => (b.fatos.fotos ?? 0) - (a.fatos.fotos ?? 0)), [ativos]);
+  const aprovados = useMemo(() => avaliados.filter(a => a.veredito === 'pronto'), [avaliados]);
   const lista = avaliados.filter(a => a.veredito === filtro);
   const pedidos = ativos.filter(c => c.status === 'aguardando_humano' && !adiados.includes(c.phone)).sort((a, b) => b.lastInteractionAt.localeCompare(a.lastInteractionAt));
   const pedido = pedidos[0];
   const conta = (v: Veredito) => avaliados.filter(a => a.veredito === v).length;
   const posto = (l: Contact[]) => ({ valor: l.length, nomes: l.slice(0, 8).map(c => c.company || c.name) });
   const status = (s: string[]) => posto(ativos.filter(c => s.includes(c.status)));
-  const prontos = posto(avaliados.filter(a => a.veredito === 'pronto').map(a => a.c));
+  const prontos = posto(aprovados.map(a => a.c));
 
   // Estimativas de dezembro/2026, voz + linha para celular, dólar a R$ 5,50.
   const CAMINHOS = [{ nome: 'Pronto (ElevenLabs ou Retell)', de: 0.8, ate: 1.2 }, { nome: 'Construído (Gemini)', de: 0.5, ate: 0.5 }];
@@ -46,6 +47,8 @@ export default function Escritorio({ contacts, onOpen, semWhatsapp }: { contacts
         <p className="text-[12px] g-muted mt-2">Os números saem dos seus {ativos.length} leads. O Gerente é animação, com tarefas tiradas desses números: nada aqui envia mensagem sozinho. No celular, arraste o desenho para os lados.</p>
       </section>
 
+      <Previas leads={aprovados} />
+
       <section className="g-card p-4 sm:p-5">
         <h2 className="text-[17px] font-semibold g-ink">Caçador</h2>
         <p className="text-[13px] g-muted mb-3">Só passa quem tem 5 fotos ou mais, ramo e endereço anotados. Buscar empresas novas no mapa ainda não está ligado.</p>
@@ -65,13 +68,11 @@ export default function Escritorio({ contacts, onOpen, semWhatsapp }: { contacts
               </div>
               <div className="flex gap-2">
                 <button onClick={() => onOpen(c.phone)} className="min-h-[40px] px-3 rounded-full text-[13px] g-surface g-ink">Abrir conversa</button>
-                <button onClick={async () => baixar(await montarPrevia(c, fatos), c.company || c.name)} className="min-h-[40px] px-3 rounded-full text-[13px] font-semibold g-nav-on">Criar prévia</button>
               </div>
             </li>
           ))}
         </ul>
         {lista.length > quantos && <button onClick={() => setQuantos(quantos + 20)} className="mt-2 min-h-[40px] text-[13px] g-muted">Mostrar mais ({lista.length - quantos})</button>}
-        <p className="text-[12px] g-muted mt-2">“Criar prévia” monta o site na hora, com arte de modelo, sem foto sua e sem gastar IA. Publicar no seu domínio é a próxima etapa.</p>
       </section>
 
       <section className="g-card p-4 sm:p-5">
