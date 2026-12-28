@@ -11,7 +11,7 @@ const pts = (...v: [number, number][]) => v.map(p => p.join(',')).join(' ');
 function Caixa({ x, y, w, d, h, z = 0, cores }: { x: number; y: number; w: number; d: number; h: number; z?: number; cores: [string, string, string] }) {
   const [topo, esq, dir] = cores;
   return (
-    <g stroke="#14161c" strokeWidth="1" strokeLinejoin="round">
+    <g stroke="#8995A8" strokeWidth=".6" strokeLinejoin="round">
       <polygon fill={esq} points={pts(P(x, y + d, z), P(x + w, y + d, z), P(x + w, y + d, z + h), P(x, y + d, z + h))} />
       <polygon fill={dir} points={pts(P(x + w, y, z), P(x + w, y + d, z), P(x + w, y + d, z + h), P(x + w, y, z + h))} />
       <polygon fill={topo} points={pts(P(x, y, z + h), P(x + w, y, z + h), P(x + w, y + d, z + h), P(x, y + d, z + h))} />
@@ -19,9 +19,9 @@ function Caixa({ x, y, w, d, h, z = 0, cores }: { x: number; y: number; w: numbe
   );
 }
 
-const MADEIRA: [string, string, string] = ['#A8693A', '#7E4A28', '#94592F'];
-const BAIA: [string, string, string] = ['#D6D3C8', '#B3B0A4', '#C3C0B5'];
-const ESCURO: [string, string, string] = ['#3A3F4C', '#232730', '#2D313C'];
+const MADEIRA: [string, string, string] = ['#F1D9B5', '#CDA878', '#DDBC8E'];
+const BAIA: [string, string, string] = ['#FFFFFF', '#DCE3EC', '#EBF0F6'];
+const ESCURO: [string, string, string] = ['#566173', '#3B4454', '#475163'];
 
 interface Agente { nome: string; cor: string; cabelo: string; pele: string; gx: number; gy: number }
 const AGENTES: Agente[] = [
@@ -32,43 +32,61 @@ const AGENTES: Agente[] = [
   { nome: 'VOCÊ', cor: '#2B2E38', cabelo: '#2A1B12', pele: '#C98F66', gx: 7.4, gy: 5.2 },
 ];
 // onde o Gerente para em frente a cada mesa
-const PARADA: [number, number][] = [[2.4, 3.3], [6.2, 3.3], [10, 3.3], [6.6, 6.6]];
+// (longe das placas, para não tampar nenhuma); o último número afasta o balão para o lado livre.
+const PARADA: [number, number, number][] = [[1, 3.2, -34], [5, 3.2, -34], [9.4, 3.2, -34], [1.4, 6.9, 14]];
 const lugar = (a: Agente): [number, number] => [a.gx + 1.3, a.gy + 1.75];
 
 function Boneco({ a, andando, sentado, dorme }: { a: Agente; andando?: boolean; sentado?: boolean; dorme?: boolean }) {
   return (
     <g shapeRendering="crispEdges">
-      <ellipse cx="0" cy="0" rx="13" ry="5" fill="#000" opacity=".25" />
+      <ellipse cx="0" cy="0" rx="13" ry="5" fill="#5A6678" opacity=".22" />
       {sentado ? (
         <g><rect x="-2" y="-12" width="4" height="12" fill="#15171d" /><rect x="-12" y="-16" width="24" height="6" fill="#2D313C" /></g>
       ) : (
         <g><rect x="-7" y="-14" width="6" height="14" fill="#23262f" className={andando ? 'e-perna' : ''} /><rect x="1" y="-14" width="6" height="14" fill="#23262f" className={andando ? 'e-perna e-perna2' : ''} /></g>
       )}
-      <g className={dorme ? 'e-dorme' : 'e-respira'} transform={sentado ? 'translate(0 -2)' : undefined}>
-        <rect x="-11" y="-36" width="22" height="23" rx="3" fill={a.cor} stroke="#14161c" />
-        <rect x="-15" y="-33" width="5" height="14" fill={a.cor} stroke="#14161c" className={sentado && !dorme ? 'e-mao' : ''} />
-        <rect x="10" y="-33" width="5" height="14" fill={a.cor} stroke="#14161c" className={sentado && !dorme ? 'e-mao e-mao2' : ''} />
-        <rect x="-8" y="-52" width="16" height="16" rx="3" fill={a.pele} stroke="#14161c" />
+      <g className={dorme ? 'e-dorme' : undefined} transform={sentado ? 'translate(0 -2)' : undefined}>
+        <rect x="-11" y="-36" width="22" height="23" rx="3" fill={a.cor} stroke="#5A6678" />
+        <rect x="-15" y="-33" width="5" height="14" fill={a.cor} stroke="#5A6678" className={sentado && !dorme ? 'e-mao' : ''} />
+        <rect x="10" y="-33" width="5" height="14" fill={a.cor} stroke="#5A6678" className={sentado && !dorme ? 'e-mao e-mao2' : ''} />
+        <rect x="-8" y="-52" width="16" height="16" rx="3" fill={a.pele} stroke="#5A6678" />
         <rect x="-9" y="-55" width="18" height={sentado ? 14 : 8} rx="3" fill={a.cabelo} />
-        {!sentado && <g fill="#14161c"><rect x="-5" y="-45" width="3" height="3" /><rect x="3" y="-45" width="3" height="3" /></g>}
+        {!sentado && <g fill="#1C2330"><rect x="-5" y="-45" width="3" height="3" /><rect x="3" y="-45" width="3" height="3" /></g>}
       </g>
-      {sentado && <rect x="-10" y="-30" width="20" height="17" rx="3" fill="#3A3F4C" stroke="#14161c" />}
+      {sentado && <rect x="-10" y="-30" width="20" height="17" rx="3" fill="#6B7688" stroke="#5A6678" />}
+    </g>
+  );
+}
+
+function Planta({ x, y }: { x: number; y: number }) {
+  return (
+    <g>
+      <Caixa x={x} y={y} w={0.55} d={0.55} h={14} cores={['#FFFFFF', '#D5DCE6', '#E6EBF2']} />
+      <g transform={`translate(${P(x + 0.28, y + 0.28, 14)})`} fill="#4FB07A">
+        <ellipse cx="0" cy="-20" rx="6" ry="20" /><ellipse cx="-9" cy="-14" rx="5" ry="15" transform="rotate(-28 -9 -14)" fill="#3E9A68" /><ellipse cx="9" cy="-14" rx="5" ry="15" transform="rotate(28 9 -14)" fill="#66C48E" />
+      </g>
     </g>
   );
 }
 
 const Cenario = memo(function Cenario() {
   return (
-    <g>
-      <polygon points={pts(P(0, 0), P(13, 0), P(13, 8), P(0, 8))} fill="#3D4358" />
-      {Array.from({ length: 12 }, (_, i) => <polyline key={'x' + i} points={pts(P(i + 1, 0), P(i + 1, 8))} stroke="#474E66" />)}
-      {Array.from({ length: 7 }, (_, i) => <polyline key={'y' + i} points={pts(P(0, i + 1), P(13, i + 1))} stroke="#474E66" />)}
-      <polygon points={pts(P(0, 0), P(13, 0), P(13, 0, 90), P(0, 0, 90))} fill="#D9D3C3" stroke="#14161c" />
-      <polygon points={pts(P(0, 0), P(0, 8), P(0, 8, 90), P(0, 0, 90))} fill="#C8C1AF" stroke="#14161c" />
-      {[1.2, 5, 8.8].map(x => <polygon key={x} points={pts(P(x, 0, 38), P(x + 1.8, 0, 38), P(x + 1.8, 0, 76), P(x, 0, 76))} fill="#9FD2F2" stroke="#fff" strokeWidth="3" />)}
-      <g transform={`translate(${P(12, 0, 66)})`}><circle r="12" fill="#fff" stroke="#14161c" strokeWidth="2" /><path d="M0 0V-8" stroke="#14161c" strokeWidth="2" className="e-ponteiro" /><path d="M0 0H5" stroke="#14161c" strokeWidth="2" /></g>
-      <Caixa x={12.2} y={6.6} w={0.6} d={0.6} h={16} cores={MADEIRA} />
-      <g transform={`translate(${P(12.5, 6.9, 16)})`} fill="#3E8E5A" stroke="#14161c"><rect x="-4" y="-30" width="8" height="30" rx="4" /><rect x="-14" y="-24" width="7" height="14" rx="3" /><rect x="7" y="-28" width="7" height="16" rx="3" /></g>
+    <g strokeLinejoin="round">
+      <polygon points={pts(P(0, 8), P(13, 8), P(13, 8, -12), P(0, 8, -12))} fill="#C9AE86" />
+      <polygon points={pts(P(13, 0), P(13, 8), P(13, 8, -12), P(13, 0, -12))} fill="#B99C73" />
+      <polygon points={pts(P(0, 0), P(13, 0), P(13, 8), P(0, 8))} fill="#EAD9BE" />
+      <polygon points={pts(P(0, 0), P(13, 0), P(13, 0, 96), P(0, 0, 96))} fill="#FFFFFF" />
+      <polygon points={pts(P(0, 0), P(0, 8), P(0, 8, 96), P(0, 0, 96))} fill="#EEF3F9" />
+      {[0.7, 4.5, 8.3].map(x => (
+        <g key={x}>
+          <polygon points={pts(P(x, 0, 34), P(x + 3, 0, 34), P(x + 3, 0, 84), P(x, 0, 84))} fill="url(#ceu)" stroke="#D3DCE8" strokeWidth="2" />
+          <polyline points={pts(P(x + 1.5, 0, 34), P(x + 1.5, 0, 84))} stroke="#D3DCE8" strokeWidth="2" />
+          <polygon points={pts(P(x + 0.2, 0.3), P(x + 3.1, 0.3), P(x + 4, 3), P(x + 1.1, 3))} fill="#FFF6DF" opacity=".55" />
+        </g>
+      ))}
+      <polygon points={pts(P(0, 1.4, 42), P(0, 5.6, 42), P(0, 5.6, 78), P(0, 1.4, 78))} fill="#1F4EEB" />
+      <text transform={`matrix(.894 -.447 0 1 ${P(0, 5.1, 53).join(' ')})`} fill="#fff" fontSize="21" fontWeight="700" letterSpacing="1">GIROFY</text>
+      <Planta x={12.2} y={0.3} /><Planta x={12.2} y={7.1} /><Planta x={0.25} y={7.1} />
     </g>
   );
 });
@@ -82,8 +100,8 @@ function Baia({ a, ligado }: { a: Agente; ligado: boolean }) {
       <Caixa x={x} y={y + 0.14} w={0.14} d={2} h={34} cores={BAIA} />
       <Caixa x={x + 0.45} y={y + 0.4} w={2.1} d={0.8} h={22} cores={MADEIRA} />
       <Caixa x={x + 0.7} y={y + 0.55} w={1} d={0.1} h={24} z={24} cores={ESCURO} />
-      <polygon points={pts(tela(27), P(x + 1.6, y + 0.66, 27), P(x + 1.6, y + 0.66, 45), tela(45))} fill={ligado ? '#0E2A1E' : '#14161c'} />
-      {ligado && [31, 36, 41].map((z, i) => <polyline key={z} points={pts(P(x + 0.9, y + 0.66, z), P(x + 1.5, y + 0.66, z))} stroke="#4ADE80" strokeWidth="2" className="e-pisca" style={{ animationDelay: `${i * 0.3 + x}s` }} />)}
+      <polygon points={pts(tela(27), P(x + 1.6, y + 0.66, 27), P(x + 1.6, y + 0.66, 45), tela(45))} fill={ligado ? '#E8F0FF' : '#3B4454'} />
+      {ligado && [31, 36, 41].map((z, i) => <polyline key={z} points={pts(P(x + 0.9, y + 0.66, z), P(x + 1.5, y + 0.66, z))} stroke={['#1F4EEB', '#8FB0FF', '#34C759'][i]} strokeWidth="2.5" />)}
       <Caixa x={x + 1.9} y={y + 0.55} w={0.35} d={0.3} h={5} z={22} cores={ESCURO} />
     </g>
   );
@@ -91,7 +109,7 @@ function Baia({ a, ligado }: { a: Agente; ligado: boolean }) {
 
 // Passa de mesa em mesa distribuindo a tarefa (regra fixa sobre os números, sem IA). Fica sempre trabalhando.
 function Gerente({ vez, ordem }: { vez: number; ordem: string }) {
-  const [x, y] = PARADA[vez];
+  const [x, y, lado] = PARADA[vez];
   const [chegou, setChegou] = useState(false);
   useEffect(() => {
     setChegou(false);
@@ -102,22 +120,18 @@ function Gerente({ vez, ordem }: { vez: number; ordem: string }) {
   const larg = ordem.length * 6.8 + 16;
   return (
     <g style={{ transform: `translate(${sx}px,${sy}px)`, transition: 'transform 1800ms linear' }}>
-      <Boneco a={{ ...AGENTES[0], cor: '#C0392B', cabelo: '#111214' }} andando={!chegou} />
-      <g shapeRendering="crispEdges"><rect x="-22" y="-28" width="11" height="14" fill="#fff" stroke="#14161c" /><path d="M-20-23h7M-20-19h7" stroke="#14161c" /></g>
-      <g fontFamily="ui-monospace,Menlo,monospace" textAnchor="middle" fontWeight="700" fontSize="11">
-        <text y="-61" fill="#FCA5A5" stroke="#14161c" strokeWidth="3" paintOrder="stroke">GERENTE</text>
-        {chegou && (
-          <g className="e-respira">
-            <rect x={-larg / 2} y="-97" width={larg} height="22" rx="7" fill="#fff" stroke="#C0392B" strokeWidth="2" />
-            <text y="-82" fill="#7F1D1D">{ordem}</text>
-          </g>
-        )}
-      </g>
+      <Boneco a={{ ...AGENTES[0], cor: '#1C2330', cabelo: '#2A1B12' }} andando={!chegou} />
+      <g shapeRendering="crispEdges"><rect x="-22" y="-28" width="11" height="14" fill="#fff" stroke="#5A6678" /><path d="M-20-23h7M-20-19h7" stroke="#5A6678" /></g>
+      {chegou && (
+        <g textAnchor="middle" fontWeight="600" fontSize="11.5">
+          <path d="M-5 -66h10L0 -59z" fill="#1C2330" />
+          <rect x={lado - larg / 2} y="-90" width={larg} height="25" rx="12.5" fill="#1C2330" />
+          <text x={lado} y="-73.500" fill="#fff">{ordem}</text>
+        </g>
+      )}
     </g>
   );
 }
-
-const curto = (s: string, n = 24) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 export default function OfficeSvg({ cacador, abordagem, retorno, previa, voce, pedido, semWhatsapp }: Props) {
   const postos = [cacador, abordagem, retorno, previa, voce];
@@ -147,16 +161,16 @@ export default function OfficeSvg({ cacador, abordagem, retorno, previa, voce, p
   };
   const placa = (i: number) => {
     const a = AGENTES[i];
-    const [x, y] = P(a.gx + 1.5, a.gy + 0.3, 84);
+    const [x, y] = P(a.gx + 1.6, a.gy, 62);
     const erro = semWhatsapp && (i === 1 || i === 2); // quem depende do WhatsApp
     const estado = erro ? 'sem WhatsApp' : postos[i].valor ? `${postos[i].valor} ${legendas[i]}` : 'parado';
-    const cor = erro ? '#F87171' : i === 4 && pedido ? '#FBBF24' : postos[i].valor ? '#4ADE80' : '#9CA3AF';
+    const cor = erro ? '#E5484D' : i === 4 && pedido ? '#F59E0B' : postos[i].valor ? '#34C759' : '#B4BDCA';
     return (
-      <g key={a.nome} transform={`translate(${x} ${y})`} fontFamily="ui-monospace,Menlo,monospace" textAnchor="middle" fill={cor} className={erro ? 'e-alerta' : ''}>
-        <path d="M-6 17h12L0 24z" />
-        <rect x="-62" y="-18" width="124" height="35" rx="3" fill="#0B0D10" stroke={cor} strokeWidth="1.5" />
-        <text y="-4" fontSize="12" fontWeight="700">{a.nome}</text>
-        <text y="11" fontSize="11">{estado}</text>
+      <g key={a.nome} transform={`translate(${x} ${y})`} textAnchor="middle">
+        <rect x="-58" y="-19" width="116" height="38" rx="12" fill="#fff" stroke={erro || (i === 4 && pedido) ? cor : '#DCE3EC'} strokeWidth="1.5" />
+        <circle cx="-44" cy="-5" r="4" fill={cor} className={erro ? 'e-alerta' : ''} />
+        <text x="4" y="-1" fontSize="12.5" fontWeight="700" fill="#1C2330">{a.nome[0] + a.nome.slice(1).toLowerCase()}</text>
+        <text y="13" fontSize="11" fill="#5A6678">{estado}</text>
       </g>
     );
   };
@@ -164,37 +178,31 @@ export default function OfficeSvg({ cacador, abordagem, retorno, previa, voce, p
   return (
     <div>
     <div className={`overflow-x-auto g-vivo${parado ? ' o-parado' : ''}`} ref={el => { if (el && !el.dataset.c) { el.dataset.c = '1'; el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2; } }}>
-      <svg viewBox="-272 -108 704 456" className="block w-full min-w-[620px] h-auto rounded-2xl" style={{ background: '#171A24' }} role="img" aria-label={`Escritório: ${cacador.valor} leads aprovados pelo Caçador, ${voce.valor} esperando você`}>
+      <svg viewBox="-290 -112 740 468" className="block w-full min-w-[620px] h-auto rounded-2xl" style={{ background: 'linear-gradient(#DCEBFA, #F4F8FC)', fontFamily: 'inherit' }} role="img" aria-label={`Escritório: ${cacador.valor} leads aprovados pelo Caçador, ${voce.valor} esperando você`}>
         <style>{`
-          .e-respira{animation:er 2.6s ease-in-out infinite}@keyframes er{50%{transform:translateY(-1.5px)}}
           .e-dorme{animation:ed 4s ease-in-out infinite}@keyframes ed{50%{transform:translateY(3px)}}
           .e-mao{animation:em .34s steps(2) infinite}.e-mao2{animation-delay:.17s}@keyframes em{50%{transform:translateY(-4px)}}
           .e-perna{animation:ep .44s steps(2) infinite}.e-perna2{animation-delay:.22s}@keyframes ep{50%{transform:translateY(-4px)}}
           .e-alerta{animation:ei 1s steps(2) infinite}
-          .e-pisca{animation:ei 1.2s steps(2) infinite}@keyframes ei{50%{opacity:.15}}
-          .e-ponteiro{animation:eg 12s linear infinite}@keyframes eg{to{transform:rotate(360deg)}}
+          @keyframes ei{50%{opacity:.15}}
           .o-parado *{animation:none!important;transition:none!important}
         `}</style>
+        <defs><linearGradient id="ceu" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#A9D6FB" /><stop offset="1" stopColor="#E6F4FF" /></linearGradient></defs>
         <Cenario />
         {[0, 1, 2].map(baia)}
         {[3, 4].map(baia)}
         {[0, 1, 2, 3, 4].map(placa)}
         <Gerente vez={vez} ordem={ordens[vez]} />
-        <g fontFamily="ui-monospace,Menlo,monospace" fontSize="11">
-          <g transform="translate(-264 -100)">
-            <rect width="232" height={98} rx="4" fill="#0B0D10" stroke="#5B6478" />
-            <rect width="232" height="16" rx="4" fill="#3A4252" /><text x="8" y="12" fill="#fff">PLANO DO GERENTE</text>
-            {ordens.map((o, i) => <text key={i} x="8" y={33 + i * 18} fill={i === vez ? '#fff' : '#9CA3AF'}><tspan fill={['#60A5FA', '#4ADE80', '#FBBF24', '#C4B5FD'][i]}>{AGENTES[i].nome.slice(0, 5)}: </tspan>{o}</text>)}
-          </g>
-          <g transform="translate(-264 272)">
-            <rect width="176" height="66" rx="4" fill="#0B0D10" stroke="#5B6478" />
-            <text x="8" y="17" fill="#fff">CONSUMO DESTA TELA</text>
-            <path d="M8 46H168" stroke="#4ADE80" strokeWidth="2" />
-            <text x="8" y="60" fill="#4ADE80">0 tokens de IA</text>
-          </g>
-        </g>
       </svg>
     </div>
+    <dl className="mt-3 grid grid-cols-2 lg:grid-cols-4 gap-2">
+      {ordens.map((o, i) => (
+        <div key={i} className="rounded-xl px-3 py-2.5 g-sunken-bg min-w-0">
+          <dt className="text-[12px] g-muted">{AGENTES[i].nome[0] + AGENTES[i].nome.slice(1).toLowerCase()}</dt>
+          <dd className="text-[14px] font-medium g-ink truncate">{o}</dd>
+        </div>
+      ))}
+    </dl>
     <button onClick={alternar} aria-pressed={parado} className="mt-2 min-h-[40px] px-4 rounded-full text-[13px] font-medium g-surface g-ink">{parado ? 'Ligar movimento' : 'Pausar movimento'}</button>
     </div>
   );

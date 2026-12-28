@@ -398,9 +398,10 @@ var db = {
     if (res.error || !res.data) return /* @__PURE__ */ new Set();
     return new Set(res.data.map((r) => r.contact_phone).filter(Boolean));
   },
+  // Só lições de conversa que avançou: as de "esfriou" misturavam silêncio nosso com desinteresse da pessoa.
   // Lições mais recentes em forma de frase, para o prompt. Se a tabela ainda não existir, devolve [].
   async getTopLearnings(n) {
-    const res = await supabase().from("learnings").select("outcome, worked, failed, why").order("created_at", { ascending: false }).limit(n);
+    const res = await supabase().from("learnings").select("outcome, worked, failed, why").in("outcome", ["reuniao", "passou_para_humano"]).order("created_at", { ascending: false }).limit(n);
     if (res.error || !res.data) return [];
     return res.data.map((r) => `[${r.outcome}] funcionou: ${r.worked || "-"} | n\xE3o funcionou: ${r.failed || "-"} | porqu\xEA: ${r.why || "-"}`);
   },
@@ -1256,6 +1257,7 @@ function expedienteAtivo() {
 // api/lib/catchup.ts
 var TICK_MS = 6e4;
 var MAX_AGE_MS = 12 * 60 * 6e4;
+var busy = /* @__PURE__ */ new Set();
 async function markPending(phone) {
   const cfg = await db.getConfig();
   const list = new Set(cfg.aiPendingPhones || []);
@@ -1270,12 +1272,16 @@ var running2 = false;
 async function tick2() {
   if (running2 || foraDoExpediente()) return;
   running2 = true;
+  let meu = "";
   try {
     const cfg = await db.getConfig();
     if (cfg.autoReplyEnabled === false) return;
     const pending = cfg.aiPendingPhones || [];
     if (!pending.length) return;
     const phone = pending[0];
+    if (busy.has(phone)) return;
+    busy.add(phone);
+    meu = phone;
     const contact = await db.getContactByPhone(phone);
     if (!contact || contact.optOutDetected || contact.agentState !== "ai_active") return drop(phone);
     const msgs = await db.getMessages(phone);
@@ -1297,6 +1303,7 @@ async function tick2() {
   } catch (err) {
     console.error("[Catchup] falhou:", err);
   } finally {
+    if (meu) busy.delete(meu);
     running2 = false;
   }
 }
@@ -2036,9 +2043,9 @@ function startReminders() {
 
 // server.ts
 import http from "http";
-import fs2 from "fs";
-import path2 from "path";
-import zlib from "zlib";
+import fs3 from "fs";
+import path3 from "path";
+import zlib2 from "zlib";
 import { fileURLToPath } from "url";
 
 // api/_handlers/retomada.ts
@@ -3136,11 +3143,13 @@ async function handleUpsert(d) {
   }
   if (busy.has(phone)) {
     again.add(phone);
+    setTimeout(() => {
+      if (!busy.has(phone) && again.delete(phone)) void respond(phone).catch((e) => console.error("[Evolution Webhook]", e));
+    }, 9e4);
     return;
   }
   await respond(phone, media);
 }
-var busy = /* @__PURE__ */ new Set();
 var again = /* @__PURE__ */ new Set();
 function looksAutomatic(text, history) {
   if (AUTO_RE.test(text) || isClosing(text)) return true;
@@ -3278,7 +3287,7 @@ function outcomeOf(c, msgs) {
 async function runLearningPass() {
   const contacts = await db.getContacts();
   const learned = await db.getLearnedPhonesSince(new Date(Date.now() - 14 * 864e5).toISOString());
-  const candidates = contacts.filter((c) => CLOSED_STATUSES.has(c.status) || c.status === "em_conversa").filter((c) => !learned.has(c.phone));
+  const candidates = contacts.filter((c) => CLOSED_STATUSES.has(c.status)).filter((c) => !learned.has(c.phone));
   if (candidates.length === 0) return 0;
   const cfg = await db.getConfig();
   const apiKey = (cfg.geminiApiKey || process.env.GEMINI_API_KEY || "").trim();
@@ -3289,6 +3298,7 @@ async function runLearningPass() {
     if (saved >= MAX_PER_PASS) break;
     const msgs = await db.getMessages(c.phone);
     if (msgs.length < 2 || !msgs.some((m) => m.from === "lead")) continue;
+    if (c.status !== "bloqueado" && c.status !== "reuniao_marcada" && msgs[msgs.length - 1].from === "lead") continue;
     if (!await reserveAiCall()) break;
     const outcome = outcomeOf(c, msgs);
     const prompt = `Voc\xEA analisa uma conversa de prospec\xE7\xE3o por WhatsApp feita por um assistente de IA da Girofy (engenharia digital para neg\xF3cios locais). Desfecho registrado: ${outcome}.
@@ -3399,14 +3409,14 @@ function body(req) {
   return typeof req.body === "string" ? JSON.parse(req.body || "{}") : req.body || {};
 }
 async function handler14(req, res) {
-  const path3 = String(req.url || "").split("?")[0].replace(/\/+$/, "");
+  const path4 = String(req.url || "").split("?")[0].replace(/\/+$/, "");
   try {
     if (req.method === "GET") {
       const docs = await db.listKnowledge();
       const totalChars = docs.filter((d) => d.active).reduce((n, d) => n + d.content.length, 0);
       return res.status(200).json({ docs, totalChars });
     }
-    if (req.method === "POST" && path3 === "/api/knowledge") {
+    if (req.method === "POST" && path4 === "/api/knowledge") {
       const b = body(req);
       const title = String(b.title || "").trim().slice(0, 120);
       const content = String(b.content || "").trim();
@@ -3418,7 +3428,7 @@ async function handler14(req, res) {
       clearKnowledgeCache();
       return res.status(200).json({ success: true });
     }
-    if (req.method === "POST" && path3 === "/api/knowledge/extract") {
+    if (req.method === "POST" && path4 === "/api/knowledge/extract") {
       const b = body(req);
       const filename = String(b.filename || "arquivo");
       const buf = Buffer.from(String(b.data || ""), "base64");
@@ -3434,13 +3444,13 @@ async function handler14(req, res) {
         return res.status(422).json({ error: e?.message || "N\xE3o consegui ler o arquivo." });
       }
     }
-    if (req.method === "POST" && path3 === "/api/knowledge/toggle") {
+    if (req.method === "POST" && path4 === "/api/knowledge/toggle") {
       const b = body(req);
       await db.setKnowledgeActive(Number(b.id), Boolean(b.active));
       clearKnowledgeCache();
       return res.status(200).json({ success: true });
     }
-    if (req.method === "POST" && path3 === "/api/knowledge/delete") {
+    if (req.method === "POST" && path4 === "/api/knowledge/delete") {
       const b = body(req);
       await db.deleteKnowledge(Number(b.id));
       clearKnowledgeCache();
@@ -3953,10 +3963,10 @@ var job = null;
 var MAX_AGE_MS2 = 60 * 6e4;
 var MAX_PAGES_PER_CHAT = 50;
 var MAX_AUDIOS = 80;
-async function evo(method, path3, body2, timeoutMs = 9e4) {
+async function evo(method, path4, body2, timeoutMs = 9e4) {
   const cfg = getEvolutionCfg();
   if (!cfg) throw new Error("Evolution n\xE3o configurada no servidor.");
-  const res = await fetch(`${cfg.url}${path3}`, {
+  const res = await fetch(`${cfg.url}${path4}`, {
     method,
     headers: { "Content-Type": "application/json", apikey: cfg.apiKey },
     body: body2 === void 0 ? void 0 : JSON.stringify(body2),
@@ -4208,6 +4218,9 @@ async function handler22(req, res) {
 }
 
 // api/lib/backup.ts
+import fs2 from "node:fs";
+import path2 from "node:path";
+import zlib from "node:zlib";
 var URL_ = (process.env.BACKUP_URL || "").trim().replace(/\/+$/, "");
 var KEY = (process.env.BACKUP_KEY || "").trim();
 var EVERY_MS = Number(process.env.BACKUP_EVERY_MIN ?? 60) * 6e4;
@@ -4280,9 +4293,27 @@ async function runBackup() {
     running5 = false;
   }
 }
+async function backupLocal() {
+  const pasta = path2.resolve("backups");
+  const nome = `girofy-${new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bahia" }).format(/* @__PURE__ */ new Date())}.json.gz`;
+  if (fs2.existsSync(path2.join(pasta, nome))) return;
+  const dados = { config: cleanConfig(await db.getConfig()) };
+  for (const spec of SPECS) dados[spec.table] = await fetchRows(spec, null);
+  fs2.mkdirSync(pasta, { recursive: true });
+  fs2.writeFileSync(path2.join(pasta, `${nome}.tmp`), zlib.gzipSync(JSON.stringify(dados)));
+  fs2.renameSync(path2.join(pasta, `${nome}.tmp`), path2.join(pasta, nome));
+  for (const velho of fs2.readdirSync(pasta).filter((f) => /^girofy-\d{4}-\d\d-\d\d\.json\.gz$/.test(f)).sort().slice(0, -7)) fs2.unlinkSync(path2.join(pasta, velho));
+  console.log(`[Backup] c\xF3pia do dia em ${path2.join(pasta, nome)}`);
+}
 function startBackup() {
   if (!URL_ || !KEY) {
-    console.log("[Backup] desligado (BACKUP_URL/BACKUP_KEY ausentes)");
+    if (process.platform !== "win32" && process.env.BACKUP_LOCAL !== "1") {
+      console.log("[Backup] desligado (BACKUP_URL/BACKUP_KEY ausentes)");
+      return;
+    }
+    const local = () => void backupLocal().catch((err) => console.warn("[Backup] c\xF3pia local falhou:", err?.message || err));
+    setTimeout(local, Number(process.env.BACKUP_LOCAL_DELAY_MS ?? 6e4));
+    setInterval(local, 36e5);
     return;
   }
   setTimeout(() => void runBackup(), 6e4);
@@ -4292,9 +4323,9 @@ function startBackup() {
 
 // server.ts
 var __filename = fileURLToPath(import.meta.url);
-var __dirname = path2.dirname(__filename);
+var __dirname = path3.dirname(__filename);
 var SO_LOCAL = process.platform === "win32" && process.env.PERMITIR_REDE !== "1";
-var DIST_DIR = path2.resolve(__dirname, "dist");
+var DIST_DIR = path3.resolve(__dirname, "dist");
 var PORT = process.env.PORT || 3e3;
 var MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -4318,22 +4349,22 @@ var gzipCache = /* @__PURE__ */ new Map();
 var wantsGzip = (res) => /\bgzip\b/.test(String(res.req?.headers["accept-encoding"] || ""));
 function serveStatic(res, filePath, defaultStatus = 200) {
   try {
-    if (!fs2.existsSync(filePath) || fs2.statSync(filePath).isDirectory()) {
+    if (!fs3.existsSync(filePath) || fs3.statSync(filePath).isDirectory()) {
       return false;
     }
-    const ext = path2.extname(filePath).toLowerCase();
+    const ext = path3.extname(filePath).toLowerCase();
     const contentType = MIME_TYPES[ext] || "application/octet-stream";
-    let data = fs2.readFileSync(filePath);
+    let data = fs3.readFileSync(filePath);
     const headers = {
       "Content-Type": contentType,
-      "Cache-Control": filePath.startsWith(path2.join(DIST_DIR, "assets") + path2.sep) ? "public, max-age=31536000, immutable" : "no-cache"
+      "Cache-Control": filePath.startsWith(path3.join(DIST_DIR, "assets") + path3.sep) ? "public, max-age=31536000, immutable" : "no-cache"
     };
     if (COMPRESSIBLE.test(contentType)) {
       headers["Vary"] = "Accept-Encoding";
       if (wantsGzip(res)) {
-        const mtime = fs2.statSync(filePath).mtimeMs;
+        const mtime = fs3.statSync(filePath).mtimeMs;
         let hit = gzipCache.get(filePath);
-        if (!hit || hit.mtime !== mtime) gzipCache.set(filePath, hit = { mtime, data: zlib.gzipSync(data) });
+        if (!hit || hit.mtime !== mtime) gzipCache.set(filePath, hit = { mtime, data: zlib2.gzipSync(data) });
         data = hit.data;
         headers["Content-Encoding"] = "gzip";
       }
@@ -4359,7 +4390,7 @@ var server = http.createServer(async (req, res) => {
     if (body2 && body2.length > 1024 && wantsGzip(res)) {
       res.setHeader("Content-Encoding", "gzip");
       res.setHeader("Vary", "Accept-Encoding");
-      res.end(zlib.gzipSync(body2));
+      res.end(zlib2.gzipSync(body2));
     } else {
       res.end(body2);
     }
@@ -4404,7 +4435,7 @@ var server = http.createServer(async (req, res) => {
     });
     return;
   }
-  const potentialFile = path2.join(DIST_DIR, pathname);
+  const potentialFile = path3.join(DIST_DIR, pathname);
   if (!potentialFile.startsWith(DIST_DIR)) {
     res.writeHead(403);
     res.end("Forbidden");
@@ -4414,17 +4445,17 @@ var server = http.createServer(async (req, res) => {
     return;
   }
   try {
-    if (fs2.existsSync(potentialFile) && fs2.statSync(potentialFile).isDirectory() && fs2.existsSync(path2.join(potentialFile, "index.html"))) {
+    if (fs3.existsSync(potentialFile) && fs3.statSync(potentialFile).isDirectory() && fs3.existsSync(path3.join(potentialFile, "index.html"))) {
       if (!pathname.endsWith("/")) {
         res.writeHead(301, { Location: pathname + "/" });
         res.end();
         return;
       }
-      if (serveStatic(res, path2.join(potentialFile, "index.html"))) return;
+      if (serveStatic(res, path3.join(potentialFile, "index.html"))) return;
     }
   } catch {
   }
-  const indexPath = path2.join(DIST_DIR, "index.html");
+  const indexPath = path3.join(DIST_DIR, "index.html");
   if (serveStatic(res, indexPath)) {
     return;
   }

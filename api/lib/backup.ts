@@ -1,6 +1,9 @@
 // Backup das mensagens e do resto no Cloudflare (banco D1 "girofy-backup", plano grátis).
 // O servidor manda só o que mudou, de hora em hora. Se o Supabase falhar, as conversas estão guardadas fora dele.
 // Variáveis: BACKUP_URL (Worker) e BACKUP_KEY (senha do Worker). Sem elas, não faz nada.
+import fs from 'node:fs';
+import path from 'node:path';
+import zlib from 'node:zlib';
 import { supabase } from './supabaseClient';
 import { db } from './db';
 
@@ -79,8 +82,29 @@ export async function runBackup(): Promise<{ saved: Record<string, number> } | n
   }
 }
 
+async function backupLocal(): Promise<void> {
+  const pasta = path.resolve('backups');
+  const nome = `girofy-${new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bahia' }).format(new Date())}.json.gz`;
+  if (fs.existsSync(path.join(pasta, nome))) return; // a de hoje já existe
+  const dados: Record<string, unknown> = { config: cleanConfig(await db.getConfig()) };
+  for (const spec of SPECS) dados[spec.table] = await fetchRows(spec, null);
+  fs.mkdirSync(pasta, { recursive: true });
+  // Grava com nome provisório e só então renomeia: queda de energia não deixa cópia pela metade.
+  fs.writeFileSync(path.join(pasta, `${nome}.tmp`), zlib.gzipSync(JSON.stringify(dados)));
+  fs.renameSync(path.join(pasta, `${nome}.tmp`), path.join(pasta, nome));
+  for (const velho of fs.readdirSync(pasta).filter(f => /^girofy-\d{4}-\d\d-\d\d\.json\.gz$/.test(f)).sort().slice(0, -7)) fs.unlinkSync(path.join(pasta, velho));
+  console.log(`[Backup] cópia do dia em ${path.join(pasta, nome)}`);
+}
+
 export function startBackup() {
-  if (!URL_ || !KEY) { console.log('[Backup] desligado (BACKUP_URL/BACKUP_KEY ausentes)'); return; }
+  if (!URL_ || !KEY) {
+    // Sem o backup na nuvem, guarda uma cópia por dia neste computador (pasta backups, últimas 7).
+    if (process.platform !== 'win32' && process.env.BACKUP_LOCAL !== '1') { console.log('[Backup] desligado (BACKUP_URL/BACKUP_KEY ausentes)'); return; }
+    const local = () => void backupLocal().catch(err => console.warn('[Backup] cópia local falhou:', err?.message || err));
+    setTimeout(local, Number(process.env.BACKUP_LOCAL_DELAY_MS ?? 60_000));
+    setInterval(local, 3600_000);
+    return;
+  }
   setTimeout(() => void runBackup(), 60_000); // 1 min depois de subir
   setInterval(() => void runBackup(), EVERY_MS);
   console.log(`[Backup] ativo, a cada ${EVERY_MS / 60_000} min`);
