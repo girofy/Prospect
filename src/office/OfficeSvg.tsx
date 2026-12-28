@@ -32,7 +32,7 @@ const AGENTES: Agente[] = [
   { nome: 'VOCÊ', cor: '#2B2E38', cabelo: '#2A1B12', pele: '#C98F66', gx: 7.4, gy: 5.2 },
 ];
 const CORREDOR = 3.9;
-const CAFE: [number, number] = [11.4, 2.4];
+const CAFE: [number, number][] = [[4.9, 3.8], [3.6, 4.1]]; // um lugar para cada um na frente da cafeteira
 const lugar = (a: Agente): [number, number] => [a.gx + 1.3, a.gy + 1.75];
 
 function Boneco({ a, andando, copo, sentado, dorme }: { a: Agente; andando?: boolean; copo?: boolean; sentado?: boolean; dorme?: boolean }) {
@@ -68,12 +68,18 @@ const Cenario = memo(function Cenario() {
       <polygon points={pts(P(0, 0), P(0, 8), P(0, 8, 90), P(0, 0, 90))} fill="#C8C1AF" stroke="#14161c" />
       {[1.2, 5, 8.8].map(x => <polygon key={x} points={pts(P(x, 0, 38), P(x + 1.8, 0, 38), P(x + 1.8, 0, 76), P(x, 0, 76))} fill="#9FD2F2" stroke="#fff" strokeWidth="3" />)}
       <g transform={`translate(${P(12, 0, 66)})`}><circle r="12" fill="#fff" stroke="#14161c" strokeWidth="2" /><path d="M0 0V-8" stroke="#14161c" strokeWidth="2" className="e-ponteiro" /><path d="M0 0H5" stroke="#14161c" strokeWidth="2" /></g>
-      {/* copa do café */}
-      <Caixa x={11.6} y={0.5} w={1} d={1.4} h={30} cores={MADEIRA} />
-      <Caixa x={11.8} y={0.8} w={0.6} d={0.6} h={24} z={30} cores={ESCURO} />
-      <g transform={`translate(${P(12.1, 1.3, 58)})`}><path d="M-4 0q4-5 0-10M4 2q4-5 0-10" stroke="#fff" strokeWidth="2" fill="none" className="e-vapor" /></g>
       <Caixa x={12.2} y={6.6} w={0.6} d={0.6} h={16} cores={MADEIRA} />
       <g transform={`translate(${P(12.5, 6.9, 16)})`} fill="#3E8E5A" stroke="#14161c"><rect x="-4" y="-30" width="8" height="30" rx="4" /><rect x="-14" y="-24" width="7" height="14" rx="3" /><rect x="7" y="-28" width="7" height="16" rx="3" /></g>
+    </g>
+  );
+});
+
+const Cafeteira = memo(function Cafeteira() {
+  return (
+    <g>
+      <Caixa x={3.9} y={2.8} w={0.9} d={0.6} h={24} cores={MADEIRA} />
+      <Caixa x={4.05} y={2.9} w={0.5} d={0.4} h={22} z={24} cores={ESCURO} />
+      <g transform={`translate(${P(4.3, 3.1, 50)})`}><path d="M-4 0q4-5 0-10M4 2q4-5 0-10" stroke="#fff" strokeWidth="2" fill="none" className="e-vapor" /></g>
     </g>
   );
 });
@@ -98,26 +104,26 @@ type Etapa = 'ida1' | 'ida2' | 'cafe' | 'volta1' | 'volta2';
 const ORDEM: Etapa[] = ['ida1', 'ida2', 'cafe', 'volta1', 'volta2'];
 const TEMPO: Record<Etapa, number> = { ida1: 1400, ida2: 2800, cafe: 2600, volta1: 2800, volta2: 1400 };
 
-// Um agente por vez levanta, vai pelo corredor até o café e volta.
-function useCafe() {
-  const [estado, setEstado] = useState<{ quem: number; etapa: Etapa | null }>({ quem: 0, etapa: null });
+// Cada turma reveza: um levanta, vai até o café e volta. São duas turmas, então quase sempre tem alguém andando.
+function useCafe(turma: number[], espera: number, parado: boolean) {
+  const [estado, setEstado] = useState<{ n: number; etapa: Etapa | null }>({ n: 0, etapa: null });
   useEffect(() => {
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const { quem, etapa } = estado;
+    if (parado) return;
+    const { n, etapa } = estado;
     const t = setTimeout(() => {
       if (document.hidden) return setEstado({ ...estado });
-      if (!etapa) return setEstado({ quem, etapa: 'ida1' });
+      if (!etapa) return setEstado({ n, etapa: 'ida1' });
       const prox = ORDEM[ORDEM.indexOf(etapa) + 1];
-      setEstado(prox ? { quem, etapa: prox } : { quem: (quem + 2) % AGENTES.length, etapa: null });
-    }, etapa ? TEMPO[etapa] : 2500);
+      setEstado(prox ? { n, etapa: prox } : { n: n + 1, etapa: null });
+    }, etapa ? TEMPO[etapa] : espera);
     return () => clearTimeout(t);
-  }, [estado]);
-  return estado;
+  }, [estado, parado]);
+  return { quem: turma[estado.n % turma.length], etapa: parado ? null : estado.etapa };
 }
 
-function Andarilho({ a, etapa }: { a: Agente; etapa: Etapa }) {
+function Andarilho({ a, etapa, cafe }: { a: Agente; etapa: Etapa; cafe: [number, number] }) {
   const casa = lugar(a);
-  const destino: Record<Etapa, [number, number]> = { ida1: [casa[0], CORREDOR], ida2: [CAFE[0], CORREDOR], cafe: CAFE, volta1: [casa[0], CORREDOR], volta2: casa };
+  const destino: Record<Etapa, [number, number]> = { ida1: [casa[0], CORREDOR], ida2: [cafe[0], CORREDOR], cafe, volta1: [casa[0], CORREDOR], volta2: casa };
   const [pos, setPos] = useState<[number, number]>(casa);
   const [x, y] = destino[etapa];
   useEffect(() => { const id = requestAnimationFrame(() => setPos([x, y])); return () => cancelAnimationFrame(id); }, [x, y]);
@@ -161,9 +167,12 @@ function Mensageiro({ nome }: { nome: string }) {
 export default function OfficeSvg({ cacador, abordagem, retorno, previa, voce, pedido, semWhatsapp }: Props) {
   const postos = [cacador, abordagem, retorno, previa, voce];
   const legendas = ['com material', 'na fila', 'esfriaram', 'dá pra montar', 'para fechar'];
-  const { quem, etapa } = useCafe();
+  const [parado, setParado] = useState(() => localStorage.getItem('girofy_escritorio') === 'parado');
+  const turmas = [useCafe([0, 1, 2], 600, parado), useCafe([3, 4], 4200, parado)];
+  useEffect(() => { if (parado) return; const t = setInterval(() => !document.hidden && setPasso(p => p + 1), 2200); return () => clearInterval(t); }, [parado]);
+  const andando = (i: number) => turmas.some(t => t.etapa !== null && t.quem === i);
+  const alternar = () => { localStorage.setItem('girofy_escritorio', parado ? '' : 'parado'); setParado(!parado); };
   const [passo, setPasso] = useState(0);
-  useEffect(() => { const t = setInterval(() => !document.hidden && setPasso(p => p + 1), 2200); return () => clearInterval(t); }, []);
 
   // O "terminal" lê os leads de cada mesa, três linhas por vez.
   const linhas = [0, 1, 2].map(n => {
@@ -174,7 +183,7 @@ export default function OfficeSvg({ cacador, abordagem, retorno, previa, voce, p
 
   const baia = (i: number) => {
     const a = AGENTES[i];
-    const fora = etapa !== null && quem === i;
+    const fora = andando(i);
     return (
       <g key={a.nome}>
         <Baia a={a} ligado={!fora && postos[i].valor > 0} />
@@ -186,7 +195,7 @@ export default function OfficeSvg({ cacador, abordagem, retorno, previa, voce, p
     const a = AGENTES[i];
     const [x, y] = P(a.gx + 1.5, a.gy + 0.3, 84);
     const erro = semWhatsapp && (i === 1 || i === 2); // quem depende do WhatsApp
-    const estado = erro ? 'sem WhatsApp' : etapa !== null && quem === i ? 'no café' : postos[i].valor ? `${postos[i].valor} ${legendas[i]}` : 'parado';
+    const estado = erro ? 'sem WhatsApp' : andando(i) ? 'no café' : postos[i].valor ? `${postos[i].valor} ${legendas[i]}` : 'parado';
     const cor = erro ? '#F87171' : i === 4 && pedido ? '#FBBF24' : postos[i].valor ? '#4ADE80' : '#9CA3AF';
     return (
       <g key={a.nome} transform={`translate(${x} ${y})`} fontFamily="ui-monospace,Menlo,monospace" textAnchor="middle" fill={cor} className={erro ? 'e-alerta' : ''}>
@@ -199,7 +208,8 @@ export default function OfficeSvg({ cacador, abordagem, retorno, previa, voce, p
   };
 
   return (
-    <div className="overflow-x-auto" ref={el => { if (el && !el.dataset.c) { el.dataset.c = '1'; el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2; } }}>
+    <div>
+    <div className={`overflow-x-auto g-vivo${parado ? ' o-parado' : ''}`} ref={el => { if (el && !el.dataset.c) { el.dataset.c = '1'; el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2; } }}>
       <svg viewBox="-272 -108 704 456" className="block w-full min-w-[620px] h-auto rounded-2xl" style={{ background: '#171A24' }} role="img" aria-label={`Escritório: ${cacador.valor} leads aprovados pelo Caçador, ${voce.valor} esperando você`}>
         <style>{`
           .e-respira{animation:er 2.6s ease-in-out infinite}@keyframes er{50%{transform:translateY(-1.5px)}}
@@ -210,11 +220,12 @@ export default function OfficeSvg({ cacador, abordagem, retorno, previa, voce, p
           .e-pisca{animation:ei 1.2s steps(2) infinite}@keyframes ei{50%{opacity:.15}}
           .e-vapor{animation:ev 1.8s ease-out infinite}@keyframes ev{from{opacity:0;transform:translateY(5px)}40%{opacity:.8}to{opacity:0;transform:translateY(-8px)}}
           .e-ponteiro{animation:eg 12s linear infinite}@keyframes eg{to{transform:rotate(360deg)}}
-          @media (prefers-reduced-motion:reduce){svg [class^=e-]{animation:none!important}}
+          .o-parado *{animation:none!important;transition:none!important}
         `}</style>
         <Cenario />
         {[0, 1, 2].map(baia)}
-        {etapa && <g key={quem}><Andarilho a={AGENTES[quem]} etapa={etapa} /></g>}
+        <Cafeteira />
+        {turmas.map((t, n) => t.etapa && <g key={t.quem}><Andarilho a={AGENTES[t.quem]} etapa={t.etapa} cafe={CAFE[n]} /></g>)}
         {[3, 4].map(baia)}
         {pedido && <polyline points={pts(P(...PORTA), P(...MESA_VOCE))} fill="none" stroke="#FBBF24" strokeWidth="3" strokeDasharray="4 8" />}
         {[0, 1, 2, 3, 4].map(placa)}
@@ -233,6 +244,8 @@ export default function OfficeSvg({ cacador, abordagem, retorno, previa, voce, p
           </g>
         </g>
       </svg>
+    </div>
+    <button onClick={alternar} aria-pressed={parado} className="mt-2 min-h-[40px] px-4 rounded-full text-[13px] font-medium g-surface g-ink">{parado ? 'Ligar movimento' : 'Pausar movimento'}</button>
     </div>
   );
 }
