@@ -43,7 +43,7 @@ export default function Escritorio({ contacts, onOpen, semWhatsapp }: { contacts
       )}
       <section className="g-card p-3 sm:p-5 overflow-hidden">
         <OfficeSvg cacador={prontos} abordagem={status(['novo'])} retorno={status(['esfriou'])} previa={prontos} voce={status(['aguardando_humano', 'qualificado', 'reuniao_marcada'])} pedido={pedido ? pedido.company || pedido.name : undefined} semWhatsapp={semWhatsapp} />
-        <p className="text-[12px] g-muted mt-2">Os números saem dos seus {ativos.length} leads. O Gerente e o café são animação, com tarefas tiradas desses números: nada aqui envia mensagem sozinho. No celular, arraste o desenho para os lados.</p>
+        <p className="text-[12px] g-muted mt-2">Os números saem dos seus {ativos.length} leads. O Gerente é animação, com tarefas tiradas desses números: nada aqui envia mensagem sozinho. No celular, arraste o desenho para os lados.</p>
       </section>
 
       <section className="g-card p-4 sm:p-5">
