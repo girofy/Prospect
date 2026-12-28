@@ -23,6 +23,8 @@ if (DEMO) {
     mk(11, 'Aline Freitas', 'Freitas Confeitaria', 'alimentação', 'em_conversa', 60 * 5),
     mk(12, 'Bruno Sampaio', 'Sampaio Elétrica', 'serviços', 'novo', 60 * 40),
   ];
+  // Fatos fictícios, no mesmo formato que o Escritório lê.
+  contacts.forEach((c, i) => { if (i % 4 !== 3) Object.assign(c, { notes: `Categoria: ${c.niche}. Nota: 4.9. Avaliacoes: ${18 + i}. Fotos_no_Maps: ${i % 4 === 2 ? 2 : 8 + i}. Endereco: Rua Exemplo, ${100 + i}. Sinal_de_venda: sem site.` }); });
   const convo = (phone: string) => {
     const c = contacts.find(x => x.phone === phone) || contacts[0];
     const t = (m: number) => iso(m);

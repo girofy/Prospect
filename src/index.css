@@ -151,7 +151,7 @@ h1, h2, h3, .font-display { font-family: -apple-system, BlinkMacSystemFont, "SF 
 
 /* Movimento só quando o aparelho permite */
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+  *:not(.g-vivo, .g-vivo *), *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
 
 /* ---- Tema escuro nas telas antigas: remapeia as classes de cor mais usadas ---- */

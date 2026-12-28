@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react';
-import { MessageSquare, LayoutDashboard, Cpu, Settings, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { MessageSquare, LayoutDashboard, Cpu, Settings, PanelLeftClose, PanelLeftOpen, Building2 } from 'lucide-react';
 import type { AppTab } from '../App';
 
 // Navegação única: a mesma lista alimenta a barra do desktop e o dock do celular.
 export const NAV: { id: AppTab; label: string; Icon: typeof MessageSquare }[] = [
   { id: 'widgets', label: 'Hoje', Icon: LayoutDashboard },
   { id: 'conversas', label: 'Conversas', Icon: MessageSquare },
+  { id: 'escritorio', label: 'Escritório', Icon: Building2 },
   { id: 'ia', label: 'Agente', Icon: Cpu },
   { id: 'ajustes', label: 'Ajustes', Icon: Settings },
 ];
