@@ -72,11 +72,12 @@ export default async function handler(req: any, res: any) {
       if (sendResult.success && sendResult.messageId) await db.markMessageAsProcessed(sendResult.messageId);
       await db.saveMessage(msg);
 
-      if (contact) {
+      if (contact && sendResult.success) {
         contact.lastInteractionAt = new Date().toISOString();
         if (from === 'operator' && !body.keepAgent) {
           // When human operator replies, switch to human_takeover to avoid bot interrupting
           contact.agentState = 'human_takeover';
+          if (contact.status === 'aguardando_humano') contact.status = 'em_conversa'; // você respondeu: sai da fila
         }
         await db.saveContact(contact);
       }
@@ -84,7 +85,7 @@ export default async function handler(req: any, res: any) {
       await db.addAuditLog({
         type: 'human_message',
         phone: cleanPhone,
-        summary: `Mensagem enviada por atendente humano para ${cleanPhone}: "${text.slice(0, 50)}..."`,
+        summary: `${sendResult.success ? 'Mensagem enviada' : 'FALHOU o envio de mensagem'} por atendente humano para ${cleanPhone}: "${text.slice(0, 50)}..."`,
       });
 
       return res.status(200).json({

@@ -12,7 +12,7 @@ export function getMetaConfig() {
   const token = dynamicConfig.metaAccessToken || process.env.META_ACCESS_TOKEN || process.env.WHATSAPP_TOKEN || '';
   const phoneNumberId = dynamicConfig.metaPhoneNumberId || process.env.META_PHONE_NUMBER_ID || process.env.PHONE_NUMBER_ID || DEFAULT_PHONE_NUMBER_ID;
   const appSecret = dynamicConfig.metaAppSecret || process.env.META_APP_SECRET || '';
-  const verifyToken = dynamicConfig.webhookVerifyToken || process.env.META_WEBHOOK_VERIFY_TOKEN || process.env.WEBHOOK_VERIFY_TOKEN || 'impossivel2008';
+  const verifyToken = dynamicConfig.webhookVerifyToken || process.env.META_WEBHOOK_VERIFY_TOKEN || process.env.WEBHOOK_VERIFY_TOKEN || '';
 
   return {
     token: token.trim().replace(/^Bearer\s+/i, ''),
@@ -30,8 +30,8 @@ export function getMetaConfig() {
 export function validateXHubSignature(rawBody: string, signatureHeader?: string): boolean {
   const { appSecret } = getMetaConfig();
   if (!appSecret) {
-    // If app secret is not configured in environment yet, pass-through with warning in non-production
-    return true;
+    // Sem o segredo não dá para saber se veio da Meta: recusa.
+    return false;
   }
 
   if (!signatureHeader) {

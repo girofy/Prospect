@@ -1,7 +1,7 @@
-// Escritório isométrico em SVG puro. Roda no navegador, não chama IA. Números e nomes vêm dos leads; andar e tomar café é só animação.
+// Escritório isométrico em SVG puro. Roda no navegador, não chama IA. Números e nomes vêm dos leads; o movimento é só animação.
 import { memo, useEffect, useState } from 'react';
 
-export interface Posto { valor: number; nomes: string[] }
+export interface Posto { valor: number }
 interface Props { cacador: Posto; abordagem: Posto; retorno: Posto; previa: Posto; voce: Posto; pedido?: string; semWhatsapp?: boolean }
 
 // grade -> tela
@@ -31,11 +31,11 @@ const AGENTES: Agente[] = [
   { nome: 'PRÉVIA', cor: '#7A4FD1', cabelo: '#111214', pele: '#C98F66', gx: 2.6, gy: 5.2 },
   { nome: 'VOCÊ', cor: '#2B2E38', cabelo: '#2A1B12', pele: '#C98F66', gx: 7.4, gy: 5.2 },
 ];
-const CORREDOR = 3.9;
-const CAFE: [number, number][] = [[4.9, 3.8], [3.6, 4.1]]; // um lugar para cada um na frente da cafeteira
+// onde o Gerente para em frente a cada mesa
+const PARADA: [number, number][] = [[2.4, 3.3], [6.2, 3.3], [10, 3.3], [6.6, 6.6]];
 const lugar = (a: Agente): [number, number] => [a.gx + 1.3, a.gy + 1.75];
 
-function Boneco({ a, andando, copo, sentado, dorme }: { a: Agente; andando?: boolean; copo?: boolean; sentado?: boolean; dorme?: boolean }) {
+function Boneco({ a, andando, sentado, dorme }: { a: Agente; andando?: boolean; sentado?: boolean; dorme?: boolean }) {
   return (
     <g shapeRendering="crispEdges">
       <ellipse cx="0" cy="0" rx="13" ry="5" fill="#000" opacity=".25" />
@@ -51,7 +51,6 @@ function Boneco({ a, andando, copo, sentado, dorme }: { a: Agente; andando?: boo
         <rect x="-8" y="-52" width="16" height="16" rx="3" fill={a.pele} stroke="#14161c" />
         <rect x="-9" y="-55" width="18" height={sentado ? 14 : 8} rx="3" fill={a.cabelo} />
         {!sentado && <g fill="#14161c"><rect x="-5" y="-45" width="3" height="3" /><rect x="3" y="-45" width="3" height="3" /></g>}
-        {copo && <g><rect x="13" y="-24" width="7" height="8" fill="#fff" stroke="#14161c" /><path d="M16-27q3-3 0-6" stroke="#fff" fill="none" className="e-vapor" /></g>}
       </g>
       {sentado && <rect x="-10" y="-30" width="20" height="17" rx="3" fill="#3A3F4C" stroke="#14161c" />}
     </g>
@@ -74,16 +73,6 @@ const Cenario = memo(function Cenario() {
   );
 });
 
-const Cafeteira = memo(function Cafeteira() {
-  return (
-    <g>
-      <Caixa x={3.9} y={2.8} w={0.9} d={0.6} h={24} cores={MADEIRA} />
-      <Caixa x={4.05} y={2.9} w={0.5} d={0.4} h={22} z={24} cores={ESCURO} />
-      <g transform={`translate(${P(4.3, 3.1, 50)})`}><path d="M-4 0q4-5 0-10M4 2q4-5 0-10" stroke="#fff" strokeWidth="2" fill="none" className="e-vapor" /></g>
-    </g>
-  );
-});
-
 function Baia({ a, ligado }: { a: Agente; ligado: boolean }) {
   const { gx: x, gy: y } = a;
   const tela = (z: number): [number, number] => P(x + 0.8, y + 0.62, z);
@@ -100,94 +89,59 @@ function Baia({ a, ligado }: { a: Agente; ligado: boolean }) {
   );
 }
 
-type Etapa = 'ida1' | 'ida2' | 'cafe' | 'volta1' | 'volta2';
-const ORDEM: Etapa[] = ['ida1', 'ida2', 'cafe', 'volta1', 'volta2'];
-const TEMPO: Record<Etapa, number> = { ida1: 1400, ida2: 2800, cafe: 2600, volta1: 2800, volta2: 1400 };
-
-// Cada turma reveza: um levanta, vai até o café e volta. São duas turmas, então quase sempre tem alguém andando.
-function useCafe(turma: number[], espera: number, parado: boolean) {
-  const [estado, setEstado] = useState<{ n: number; etapa: Etapa | null }>({ n: 0, etapa: null });
+// Passa de mesa em mesa distribuindo a tarefa (regra fixa sobre os números, sem IA). Fica sempre trabalhando.
+function Gerente({ vez, ordem }: { vez: number; ordem: string }) {
+  const [x, y] = PARADA[vez];
+  const [chegou, setChegou] = useState(false);
   useEffect(() => {
-    if (parado) return;
-    const { n, etapa } = estado;
-    const t = setTimeout(() => {
-      if (document.hidden) return setEstado({ ...estado });
-      if (!etapa) return setEstado({ n, etapa: 'ida1' });
-      const prox = ORDEM[ORDEM.indexOf(etapa) + 1];
-      setEstado(prox ? { n, etapa: prox } : { n: n + 1, etapa: null });
-    }, etapa ? TEMPO[etapa] : espera);
+    setChegou(false);
+    const t = setTimeout(() => setChegou(true), 1800);
     return () => clearTimeout(t);
-  }, [estado, parado]);
-  return { quem: turma[estado.n % turma.length], etapa: parado ? null : estado.etapa };
-}
-
-function Andarilho({ a, etapa, cafe }: { a: Agente; etapa: Etapa; cafe: [number, number] }) {
-  const casa = lugar(a);
-  const destino: Record<Etapa, [number, number]> = { ida1: [casa[0], CORREDOR], ida2: [cafe[0], CORREDOR], cafe, volta1: [casa[0], CORREDOR], volta2: casa };
-  const [pos, setPos] = useState<[number, number]>(casa);
-  const [x, y] = destino[etapa];
-  useEffect(() => { const id = requestAnimationFrame(() => setPos([x, y])); return () => cancelAnimationFrame(id); }, [x, y]);
-  const [sx, sy] = P(pos[0], pos[1]);
+  }, [x, y]);
+  const [sx, sy] = P(x, y);
+  const larg = ordem.length * 6.8 + 16;
   return (
-    <g style={{ transform: `translate(${sx}px,${sy}px)`, transition: `transform ${TEMPO[etapa]}ms linear` }}>
-      <Boneco a={a} andando={etapa !== 'cafe'} copo={etapa === 'cafe' || etapa.startsWith('volta')} />
+    <g style={{ transform: `translate(${sx}px,${sy}px)`, transition: 'transform 1800ms linear' }}>
+      <Boneco a={{ ...AGENTES[0], cor: '#C0392B', cabelo: '#111214' }} andando={!chegou} />
+      <g shapeRendering="crispEdges"><rect x="-22" y="-28" width="11" height="14" fill="#fff" stroke="#14161c" /><path d="M-20-23h7M-20-19h7" stroke="#14161c" /></g>
+      <g fontFamily="ui-monospace,Menlo,monospace" textAnchor="middle" fontWeight="700" fontSize="11">
+        <text y="-61" fill="#FCA5A5" stroke="#14161c" strokeWidth="3" paintOrder="stroke">GERENTE</text>
+        {chegou && (
+          <g className="e-respira">
+            <rect x={-larg / 2} y="-97" width={larg} height="22" rx="7" fill="#fff" stroke="#C0392B" strokeWidth="2" />
+            <text y="-82" fill="#7F1D1D">{ordem}</text>
+          </g>
+        )}
+      </g>
     </g>
   );
 }
 
 const curto = (s: string, n = 24) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
-// Quem vai até a sua mesa quando um lead pede gente. Fica lá até você abrir ou adiar.
-const PORTA: [number, number] = [11.4, CORREDOR];
-const MESA_VOCE: [number, number] = [10.3, 6.4];
-function Mensageiro({ nome }: { nome: string }) {
-  const [chegou, setChegou] = useState(false);
-  const [andando, setAndando] = useState(true);
-  useEffect(() => {
-    const a = requestAnimationFrame(() => requestAnimationFrame(() => setChegou(true)));
-    const b = setTimeout(() => setAndando(false), 2600);
-    return () => { cancelAnimationFrame(a); clearTimeout(b); };
-  }, []);
-  const [sx, sy] = P(...(chegou ? MESA_VOCE : PORTA));
-  return (
-    <g style={{ transform: `translate(${sx}px,${sy}px)`, transition: 'transform 2500ms linear' }}>
-      <Boneco a={{ ...AGENTES[1], cor: '#B45309' }} andando={andando} />
-      {!andando && (
-        <g className="e-respira" fontFamily="ui-monospace,Menlo,monospace" textAnchor="middle">
-          <rect x="-78" y="-98" width="156" height="36" rx="8" fill="#FFF7E6" stroke="#F59E0B" strokeWidth="2" />
-          <path d="M-6-62h12L0-55z" fill="#F59E0B" />
-          <text y="-83" fontSize="11" fontWeight="700" fill="#111214">{curto(nome, 22)}</text>
-          <text y="-69" fontSize="11" fill="#7C4A03">quer falar com você</text>
-        </g>
-      )}
-    </g>
-  );
-}
-
 export default function OfficeSvg({ cacador, abordagem, retorno, previa, voce, pedido, semWhatsapp }: Props) {
   const postos = [cacador, abordagem, retorno, previa, voce];
   const legendas = ['com material', 'na fila', 'esfriaram', 'dá pra montar', 'para fechar'];
   const [parado, setParado] = useState(() => localStorage.getItem('girofy_escritorio') === 'parado');
-  const turmas = [useCafe([0, 1, 2], 600, parado), useCafe([3, 4], 4200, parado)];
   useEffect(() => { if (parado) return; const t = setInterval(() => !document.hidden && setPasso(p => p + 1), 2200); return () => clearInterval(t); }, [parado]);
-  const andando = (i: number) => turmas.some(t => t.etapa !== null && t.quem === i);
   const alternar = () => { localStorage.setItem('girofy_escritorio', parado ? '' : 'parado'); setParado(!parado); };
   const [passo, setPasso] = useState(0);
 
-  // O "terminal" lê os leads de cada mesa, três linhas por vez.
-  const linhas = [0, 1, 2].map(n => {
-    const i = (passo + n) % postos.length;
-    const p = postos[i];
-    return { i, texto: p.nomes.length ? curto(p.nomes[Math.floor((passo + n) / postos.length) % p.nomes.length], 20) : 'sem ninguém' };
-  });
+  const q = (v: number, t: string, nada: string) => (v ? `${t}: ${v}` : nada);
+  const ordens = [
+    q(cacador.valor, 'Conferir leads', 'Achar lead'),
+    semWhatsapp ? 'Religar o WhatsApp' : q(abordagem.valor, 'Chamar a fila', 'Fila vazia'),
+    semWhatsapp ? 'Religar o WhatsApp' : q(retorno.valor, 'Retomar frios', 'Ninguém esfriou'),
+    q(previa.valor, 'Montar prévias', 'Sem prévia hoje'),
+  ];
+  const vez = parado ? 0 : Math.floor(passo / 3) % ordens.length;
 
   const baia = (i: number) => {
     const a = AGENTES[i];
-    const fora = andando(i);
     return (
       <g key={a.nome}>
-        <Baia a={a} ligado={!fora && postos[i].valor > 0} />
-        {!fora && <g transform={`translate(${P(...lugar(a))})`}><Boneco a={a} sentado dorme={postos[i].valor === 0} /></g>}
+        <Baia a={a} ligado={postos[i].valor > 0} />
+        {i !== 4 && <g transform={`translate(${P(...lugar(a))})`}><Boneco a={a} sentado dorme={postos[i].valor === 0} /></g>}
       </g>
     );
   };
@@ -195,7 +149,7 @@ export default function OfficeSvg({ cacador, abordagem, retorno, previa, voce, p
     const a = AGENTES[i];
     const [x, y] = P(a.gx + 1.5, a.gy + 0.3, 84);
     const erro = semWhatsapp && (i === 1 || i === 2); // quem depende do WhatsApp
-    const estado = erro ? 'sem WhatsApp' : andando(i) ? 'no café' : postos[i].valor ? `${postos[i].valor} ${legendas[i]}` : 'parado';
+    const estado = erro ? 'sem WhatsApp' : postos[i].valor ? `${postos[i].valor} ${legendas[i]}` : 'parado';
     const cor = erro ? '#F87171' : i === 4 && pedido ? '#FBBF24' : postos[i].valor ? '#4ADE80' : '#9CA3AF';
     return (
       <g key={a.nome} transform={`translate(${x} ${y})`} fontFamily="ui-monospace,Menlo,monospace" textAnchor="middle" fill={cor} className={erro ? 'e-alerta' : ''}>
@@ -218,23 +172,19 @@ export default function OfficeSvg({ cacador, abordagem, retorno, previa, voce, p
           .e-perna{animation:ep .44s steps(2) infinite}.e-perna2{animation-delay:.22s}@keyframes ep{50%{transform:translateY(-4px)}}
           .e-alerta{animation:ei 1s steps(2) infinite}
           .e-pisca{animation:ei 1.2s steps(2) infinite}@keyframes ei{50%{opacity:.15}}
-          .e-vapor{animation:ev 1.8s ease-out infinite}@keyframes ev{from{opacity:0;transform:translateY(5px)}40%{opacity:.8}to{opacity:0;transform:translateY(-8px)}}
           .e-ponteiro{animation:eg 12s linear infinite}@keyframes eg{to{transform:rotate(360deg)}}
           .o-parado *{animation:none!important;transition:none!important}
         `}</style>
         <Cenario />
         {[0, 1, 2].map(baia)}
-        <Cafeteira />
-        {turmas.map((t, n) => t.etapa && <g key={t.quem}><Andarilho a={AGENTES[t.quem]} etapa={t.etapa} cafe={CAFE[n]} /></g>)}
         {[3, 4].map(baia)}
-        {pedido && <polyline points={pts(P(...PORTA), P(...MESA_VOCE))} fill="none" stroke="#FBBF24" strokeWidth="3" strokeDasharray="4 8" />}
         {[0, 1, 2, 3, 4].map(placa)}
-        {pedido && <g key={pedido}><Mensageiro nome={pedido} /></g>}
+        <Gerente vez={vez} ordem={ordens[vez]} />
         <g fontFamily="ui-monospace,Menlo,monospace" fontSize="11">
           <g transform="translate(-264 -100)">
-            <rect width="212" height="80" rx="4" fill="#0B0D10" stroke="#5B6478" />
-            <rect width="212" height="16" rx="4" fill="#3A4252" /><text x="8" y="12" fill="#fff">LEADS</text>
-            {linhas.map((l, n) => <text key={n} x="8" y={34 + n * 18} fill="#E5E7EB"><tspan fill={['#60A5FA', '#4ADE80', '#FBBF24', '#C4B5FD', '#fff'][l.i]}>{AGENTES[l.i].nome.slice(0, 5)}: </tspan>{l.texto}</text>)}
+            <rect width="232" height={98} rx="4" fill="#0B0D10" stroke="#5B6478" />
+            <rect width="232" height="16" rx="4" fill="#3A4252" /><text x="8" y="12" fill="#fff">PLANO DO GERENTE</text>
+            {ordens.map((o, i) => <text key={i} x="8" y={33 + i * 18} fill={i === vez ? '#fff' : '#9CA3AF'}><tspan fill={['#60A5FA', '#4ADE80', '#FBBF24', '#C4B5FD'][i]}>{AGENTES[i].nome.slice(0, 5)}: </tspan>{o}</text>)}
           </g>
           <g transform="translate(-264 272)">
             <rect width="176" height="66" rx="4" fill="#0B0D10" stroke="#5B6478" />

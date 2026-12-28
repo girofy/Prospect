@@ -15,6 +15,7 @@ import { startLearning } from './api/lib/learning';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const SO_LOCAL = process.platform === 'win32' && process.env.PERMITIR_REDE !== '1';
 const DIST_DIR = path.resolve(__dirname, 'dist');
 const PORT = process.env.PORT || 3000;
 
@@ -100,6 +101,13 @@ const server = http.createServer(async (req, res) => {
     res.end(data);
     return resCompat;
   };
+
+  // No notebook (Windows) só o próprio computador entra. Para abrir na rede: PERMITIR_REDE=1.
+  if (SO_LOCAL && !/^(::1|(::ffff:)?127\.)/.test(req.socket.remoteAddress || '')) {
+    res.writeHead(403);
+    res.end('Forbidden');
+    return;
+  }
 
   // Route /api/* to the serverless router
   if (pathname.startsWith('/api')) {

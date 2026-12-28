@@ -19,7 +19,7 @@ function supabase() {
 // api/lib/db.ts
 var DEFAULT_CONFIG = {
   metaPhoneNumberId: "1221241567748320",
-  webhookVerifyToken: "impossivel2008",
+  webhookVerifyToken: "",
   geminiModel: "gemini-3.6-flash",
   autoReplyEnabled: true,
   activeGateway: "direct_pairing",
@@ -120,16 +120,18 @@ function mustOk(res, context) {
 }
 var configCache = { ...DEFAULT_CONFIG };
 var configLoaded = false;
+var configOk = false;
 var configLoadPromise = null;
 var configLoadedAt = 0;
 var CONFIG_TTL_MS = 2e4;
 async function loadConfigOnce() {
   try {
     const { data, error } = await supabase().from("app_config").select("data").eq("id", true).maybeSingle();
-    if (!error && data?.data) {
-      configCache = { ...DEFAULT_CONFIG, ...data.data };
-    }
+    if (error) throw new Error(error.message);
+    if (data?.data) configCache = { ...DEFAULT_CONFIG, ...data.data };
+    configOk = true;
   } catch (err) {
+    configOk = false;
     console.warn("[DB] Falha ao carregar config inicial do Supabase:", err);
   } finally {
     configLoaded = true;
@@ -142,6 +144,20 @@ function ensureConfigLoaded() {
     configLoadPromise = loadConfigOnce();
   }
   return configLoadPromise;
+}
+var filaGravacao = Promise.resolve();
+function gravarConfig(patch) {
+  const vez = filaGravacao.catch(() => {
+  }).then(async () => {
+    await loadConfigOnce();
+    if (!configOk) throw new Error("[DB] Configura\xE7\xE3o n\xE3o gravada: o banco n\xE3o respondeu.");
+    const updated = { ...configCache, ...patch };
+    mustOk(await supabase().from("app_config").upsert({ id: true, data: updated }, { onConflict: "id" }), "gravarConfig");
+    configCache = updated;
+    return updated;
+  });
+  filaGravacao = vez;
+  return vez;
 }
 ensureConfigLoaded();
 var db = {
@@ -357,11 +373,7 @@ var db = {
   },
   // --- Uso da IA (cota) — grava sem gerar log de auditoria a cada chamada ---
   async saveAiUsage(patch) {
-    await ensureConfigLoaded();
-    const updated = { ...configCache, ...patch };
-    const res = await supabase().from("app_config").upsert({ id: true, data: updated }, { onConflict: "id" });
-    if (res.error) console.warn("[DB] saveAiUsage:", res.error.message);
-    configCache = updated;
+    await gravarConfig(patch).catch((err) => console.warn("[DB] saveAiUsage:", err?.message));
   },
   // --- Aprendizado: lições gravadas a partir de conversas encerradas ---
   async saveLearning(l) {
@@ -403,11 +415,7 @@ var db = {
     return { ...configCache };
   },
   async saveConfig(updates) {
-    await ensureConfigLoaded();
-    const updated = { ...configCache, ...updates };
-    const res = await supabase().from("app_config").upsert({ id: true, data: updated }, { onConflict: "id" });
-    if (res.error) console.warn("[DB] saveConfig:", res.error.message);
-    configCache = updated;
+    const updated = await gravarConfig(updates);
     await this.addAuditLog({
       type: "status_change",
       summary: "Par\xE2metros de configura\xE7\xE3o atualizados via painel de Ajustes.",
@@ -436,6 +444,8 @@ async function sendEvolutionText(phone, text, delayMs = 3e3) {
     return { success: false, error: "EVOLUTION_URL / EVOLUTION_API_KEY n\xE3o configurados" };
   }
   try {
+    const contato = await db.getContactByPhone(phone.split("@")[0]);
+    if (contato?.optOutDetected) return { success: false, error: "Este contato pediu para n\xE3o receber mensagens." };
     const res = await fetch(`${cfg.url}/message/sendText/${encodeURIComponent(cfg.instance)}`, {
       method: "POST",
       headers: { "Content-Type": "application/json", apikey: cfg.apiKey },
@@ -485,7 +495,9 @@ async function fetchEvolutionMedia(messageKey, message) {
     return null;
   }
 }
-var OPT_OUT_REGEX = /(não tenho interesse|nao tenho interesse|pare de (me )?mandar|para de (me )?mandar|pare de (me )?enviar|para de (me )?enviar|remove (meu|o meu) (contato|número|numero)|remover (meu )?contato|tirar (me|meu contato) da lista|não me (mande|envie|chame)|nao me (mande|envie|chame)|denunciar|desinscrever|me (tira|tire|remove) (daí|daqui|da lista)|nunca mais|^\s*(parar|stop|sair|cancelar)\s*[.!]*\s*$)/i;
+var SAIDA_CLARA = /(n[ãa]o (quero|desejo) (mais )?(receber|contato|mensage)|par[ea] de (me )?(mandar|enviar|chamar)|remov[ea] (o )?(meu )?(contato|n[úu]mero)|remover (meu )?contato|tir(a|e|ar) (me|meu (contato|n[úu]mero)) da lista|me (tira|tire|remove|remova) (da[íi]|daqui|da lista)|n[ãa]o me (mande|envie|chame|mandem|enviem)|denunciar|desinscrever|nunca mais (me )?(mand|envi|cham))/i;
+var SAIDA_CURTA = /^\s*((oi|ol[áa]|bom dia|boa tarde|boa noite)[\s,.!]+)?(n[ãa]o,?\s+)?(n[ãa]o quero( mais)?|n[ãa]o tenho( nenhum)? interesse|sem interesse|n[ãa]o,? obrigad[oa]|parar|pare|stop|sair|cancelar)([\s,.!]+(por favor|pf|obrigad[oa]|no momento|agora|n[ãa]o))*[\s,.!]*$/i;
+var OPT_OUT_REGEX = { test: (t) => SAIDA_CLARA.test(t) || SAIDA_CURTA.test(t) };
 async function evolutionHasHistory(phone) {
   const cfg = getEvolutionCfg();
   if (!cfg) throw new Error("Evolution n\xE3o configurada");
@@ -530,6 +542,9 @@ async function tick() {
     const proximo = cfg.retomadaNextAt ? Date.parse(cfg.retomadaNextAt) : 0;
     if (Date.now() < proximo) return;
     const [item, ...resto] = fila;
+    const espera = (3 + Math.random() * 3) * 6e4;
+    await db.saveConfig({ retomadaQueue: resto, retomadaNextAt: new Date(Date.now() + espera).toISOString() });
+    const contato = await db.getContactByPhone(item.phone.split("@")[0]);
     const res = await sendEvolutionText(item.phone, item.text, 2500);
     const quem = item.name || item.phone;
     await db.addAuditLog({
@@ -537,7 +552,7 @@ async function tick() {
       phone: item.phone,
       summary: res.success ? `Retomada enviada para ${quem}` : `Retomada falhou para ${quem}: ${String(res.error).slice(0, 80)}`
     });
-    if (res.success) {
+    if (res.success && contato) {
       await db.saveMessage({
         id: `out-retomada-${res.messageId || Date.now()}`,
         contactPhone: item.phone.split("@")[0],
@@ -548,8 +563,6 @@ async function tick() {
         status: "sent"
       });
     }
-    const espera = (3 + Math.random() * 3) * 6e4;
-    await db.saveConfig({ retomadaQueue: resto, retomadaNextAt: new Date(Date.now() + espera).toISOString() });
   } catch (err) {
     console.warn("[Retomada]", err);
   } finally {
@@ -682,7 +695,7 @@ async function campaignStats() {
       }
       return { ...c, total: c.phones.length, naFila, funil: { enviadas, responderam, conversa, interesse, fechou } };
     }),
-    hoje: { enviadas: cfg.prospectDay ? cfg.prospectSentToday || 0 : 0 }
+    hoje: { enviadas: cfg.prospectDay === new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bahia" }).format(/* @__PURE__ */ new Date()) ? cfg.prospectSentToday || 0 : 0 }
   };
 }
 async function campaignDetail(id) {
@@ -1259,6 +1272,7 @@ async function tick2() {
   running2 = true;
   try {
     const cfg = await db.getConfig();
+    if (cfg.autoReplyEnabled === false) return;
     const pending = cfg.aiPendingPhones || [];
     if (!pending.length) return;
     const phone = pending[0];
@@ -1344,7 +1358,7 @@ function getMetaConfig() {
   const token = dynamicConfig.metaAccessToken || process.env.META_ACCESS_TOKEN || process.env.WHATSAPP_TOKEN || "";
   const phoneNumberId = dynamicConfig.metaPhoneNumberId || process.env.META_PHONE_NUMBER_ID || process.env.PHONE_NUMBER_ID || DEFAULT_PHONE_NUMBER_ID;
   const appSecret = dynamicConfig.metaAppSecret || process.env.META_APP_SECRET || "";
-  const verifyToken = dynamicConfig.webhookVerifyToken || process.env.META_WEBHOOK_VERIFY_TOKEN || process.env.WEBHOOK_VERIFY_TOKEN || "impossivel2008";
+  const verifyToken = dynamicConfig.webhookVerifyToken || process.env.META_WEBHOOK_VERIFY_TOKEN || process.env.WEBHOOK_VERIFY_TOKEN || "";
   return {
     token: token.trim().replace(/^Bearer\s+/i, ""),
     phoneNumberId: phoneNumberId.trim(),
@@ -1357,7 +1371,7 @@ function getMetaConfig() {
 function validateXHubSignature(rawBody, signatureHeader) {
   const { appSecret } = getMetaConfig();
   if (!appSecret) {
-    return true;
+    return false;
   }
   if (!signatureHeader) {
     return false;
@@ -1795,7 +1809,12 @@ var CONFIRM_MIN = 10;
 var MAX_TURNS = 8;
 var ownerTurns = [];
 function isOwner(phone) {
-  return last8(phone) === last8(OWNER_PHONE);
+  const chave = (p) => {
+    let d = p.split("@")[0].replace(/\D/g, "");
+    if (d.length === 10 || d.length === 11) d = `55${d}`;
+    return d.length === 13 && d[4] === "9" ? d.slice(0, 4) + d.slice(5) : d;
+  };
+  return chave(phone) === chave(OWNER_PHONE);
 }
 var norm = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
 var YES = /^(sim|s|pode|confirma|confirmo|isso|bora|manda|vai|claro|ok|beleza|pode mandar)\b/;
@@ -2051,7 +2070,6 @@ async function handler(req, res) {
 }
 
 // api/_handlers/webhook.ts
-var OPT_OUT_REGEX2 = /(não tenho interesse|nao tenho interesse|pare de mandar|para de mandar|remove meu contato|remover contato|tirar da lista|não me mande|nao me mande|denunciar|spam|sair|desinscrever|bloqueado|nunca mais)/i;
 async function handler2(req, res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
@@ -2074,7 +2092,7 @@ async function handler2(req, res) {
     }
     const { verifyToken } = getMetaConfig();
     if (mode === "subscribe") {
-      if (token && token.trim() === verifyToken) {
+      if (verifyToken && token && token.trim() === verifyToken) {
         console.log("[Meta Webhook] Verifica\xE7\xE3o conclu\xEDda com sucesso.");
         res.setHeader("Content-Type", "text/plain");
         return res.status(200).send(challenge || "OK");
@@ -2187,7 +2205,7 @@ async function handler2(req, res) {
               };
               await db.saveMessage(incomingChatMessage);
               await markWhatsAppMessageAsRead(messageId);
-              if (OPT_OUT_REGEX2.test(messageText)) {
+              if (OPT_OUT_REGEX.test(messageText)) {
                 await db.saveContact({
                   ...contact,
                   status: "bloqueado",
@@ -2404,17 +2422,18 @@ async function handler4(req, res) {
       };
       if (sendResult.success && sendResult.messageId) await db.markMessageAsProcessed(sendResult.messageId);
       await db.saveMessage(msg);
-      if (contact) {
+      if (contact && sendResult.success) {
         contact.lastInteractionAt = (/* @__PURE__ */ new Date()).toISOString();
         if (from === "operator" && !body2.keepAgent) {
           contact.agentState = "human_takeover";
+          if (contact.status === "aguardando_humano") contact.status = "em_conversa";
         }
         await db.saveContact(contact);
       }
       await db.addAuditLog({
         type: "human_message",
         phone: cleanPhone2,
-        summary: `Mensagem enviada por atendente humano para ${cleanPhone2}: "${text.slice(0, 50)}..."`
+        summary: `${sendResult.success ? "Mensagem enviada" : "FALHOU o envio de mensagem"} por atendente humano para ${cleanPhone2}: "${text.slice(0, 50)}..."`
       });
       return res.status(200).json({
         success: sendResult.success,
@@ -2462,6 +2481,32 @@ async function handler5(req, res) {
   }
 }
 
+// api/lib/auth.ts
+import crypto2 from "crypto";
+function secret() {
+  const pwd = (process.env.ADMIN_PASSWORD || "").trim();
+  return pwd.length >= 8 ? pwd : null;
+}
+function issueToken() {
+  const s = secret();
+  if (!s) return null;
+  return crypto2.createHmac("sha256", s).update("painel-girofy-v1").digest("hex");
+}
+function checkPassword(candidate) {
+  const s = secret();
+  if (!s || !candidate) return false;
+  const a = Buffer.from(candidate);
+  const b = Buffer.from(s);
+  return a.length === b.length && crypto2.timingSafeEqual(a, b);
+}
+function isAuthorized(req) {
+  const token = issueToken();
+  if (!token) return false;
+  const header = String(req.headers?.authorization || "");
+  const bearer = header.replace(/^Bearer\s+/i, "").trim();
+  return bearer.length > 0 && bearer.length === token.length && crypto2.timingSafeEqual(Buffer.from(bearer), Buffer.from(token));
+}
+
 // api/_handlers/data-deletion.ts
 async function handler6(req, res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
@@ -2504,16 +2549,17 @@ async function handler6(req, res) {
         });
       }
       const deletionReq = await db.createDeletionRequest(identifier, body2?.notes);
-      const result = await db.executeDataDeletion(identifier);
+      const autorizado = isAuthorized(req);
+      if (autorizado) await db.executeDataDeletion(identifier);
+      else await db.addAuditLog({ type: "status_change", summary: `Pedido de exclus\xE3o de dados recebido (${deletionReq.confirmationCode}). Aguardando voc\xEA.` });
       const host = req.headers?.host || "prospectfy.vercel.app";
       const protocol = req.headers?.["x-forwarded-proto"] || "https";
       const statusUrl = `${protocol}://${host}/data-deletion?code=${deletionReq.confirmationCode}`;
       return res.status(200).json({
         url: statusUrl,
         confirmation_code: deletionReq.confirmationCode,
-        status: "completed",
-        deleted_records: result.deletedCount,
-        message: "Dados exclu\xEDdos com sucesso em cumprimento \xE0 LGPD."
+        status: autorizado ? "completed" : "pending",
+        message: autorizado ? "Dados exclu\xEDdos." : "Pedido registrado. A exclus\xE3o \xE9 feita depois de conferirmos que o n\xFAmero \xE9 seu."
       });
     } catch (err) {
       console.error("[Data Deletion Error]:", err);
@@ -2668,16 +2714,6 @@ function exactPhone(raw) {
   if (d.length === 10 || d.length === 11) d = `55${d}`;
   return d;
 }
-function generatePairingCode() {
-  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  let part1 = "";
-  let part2 = "";
-  for (let i = 0; i < 4; i++) {
-    part1 += chars.charAt(Math.floor(Math.random() * chars.length));
-    part2 += chars.charAt(Math.floor(Math.random() * chars.length));
-  }
-  return `${part1}-${part2}`;
-}
 async function handler9(req, res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
@@ -2762,8 +2798,7 @@ async function handler9(req, res) {
           }
         }
         if (!code) {
-          code = generatePairingCode();
-          gatewayNotice = "C\xF3digo local gerado. Nota: O WhatsApp exige conex\xE3o WebSocket ativa (Evolution API) ou Meta Plataforma Comercial para validar o pareamento no celular.";
+          return res.status(502).json({ error: "A Evolution n\xE3o devolveu o c\xF3digo. Confira se a janela dela est\xE1 aberta e tente de novo." });
         }
         const updated = await db.saveConfig({
           directPairingPhone: cleanPhone2,
@@ -2788,6 +2823,7 @@ async function handler9(req, res) {
       }
       if (action === "confirm_paired") {
         const cleanPhone2 = exactPhone(phoneNumber || config.directPairingPhone || "557488126578");
+        if (await getEvolutionState() !== "open") return res.status(409).json({ error: "O WhatsApp ainda n\xE3o conectou. Digite o c\xF3digo no celular e tente de novo." });
         const now = (/* @__PURE__ */ new Date()).toISOString();
         await db.saveConfig({
           directPairingPhone: cleanPhone2,
@@ -3026,7 +3062,9 @@ async function handleUpsert(d) {
       status: "sent"
     });
     const mine = await db.getContactByPhone(phone);
-    if (mine && mine.agentState === "ai_active") await db.saveContact({ ...mine, agentState: "human_takeover" });
+    if (mine && (mine.agentState === "ai_active" || mine.status === "aguardando_humano")) {
+      await db.saveContact({ ...mine, agentState: mine.agentState === "ai_active" ? "human_takeover" : mine.agentState, status: mine.status === "aguardando_humano" ? "em_conversa" : mine.status });
+    }
     return;
   }
   let media;
@@ -3092,6 +3130,10 @@ async function handleUpsert(d) {
     return;
   }
   await alertOwnerIfHot(phone, contact.name, aiInput);
+  if ((await db.getConfig()).autoReplyEnabled === false) {
+    await db.saveContact({ ...contact, status: "aguardando_humano", lastInteractionAt: now });
+    return;
+  }
   if (busy.has(phone)) {
     again.add(phone);
     return;
@@ -3165,7 +3207,8 @@ async function handler11(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "Method Not Allowed" });
   const token = new URL(req.url || "/", "http://localhost").searchParams.get("token");
   const expected = process.env.EVOLUTION_WEBHOOK_TOKEN;
-  if (expected && token !== expected) {
+  if (!expected) console.error("[Evolution Webhook] EVOLUTION_WEBHOOK_TOKEN n\xE3o configurado: mensagens recusadas.");
+  if (!expected || token !== expected) {
     return res.status(401).json({ error: "Token inv\xE1lido" });
   }
   const body2 = typeof req.body === "string" ? JSON.parse(req.body || "{}") : req.body || {};
@@ -3180,32 +3223,6 @@ async function handler11(req, res) {
       console.error("[Evolution Webhook] erro ao processar mensagem:", err);
     }
   }
-}
-
-// api/lib/auth.ts
-import crypto2 from "crypto";
-function secret() {
-  const pwd = (process.env.ADMIN_PASSWORD || "").trim();
-  return pwd.length >= 8 ? pwd : null;
-}
-function issueToken() {
-  const s = secret();
-  if (!s) return null;
-  return crypto2.createHmac("sha256", s).update("painel-girofy-v1").digest("hex");
-}
-function checkPassword(candidate) {
-  const s = secret();
-  if (!s || !candidate) return false;
-  const a = Buffer.from(candidate);
-  const b = Buffer.from(s);
-  return a.length === b.length && crypto2.timingSafeEqual(a, b);
-}
-function isAuthorized(req) {
-  const token = issueToken();
-  if (!token) return false;
-  const header = String(req.headers?.authorization || "");
-  const bearer = header.replace(/^Bearer\s+/i, "").trim();
-  return bearer.length > 0 && bearer.length === token.length && crypto2.timingSafeEqual(Buffer.from(bearer), Buffer.from(token));
 }
 
 // api/_handlers/login.ts
@@ -3227,7 +3244,7 @@ async function handler12(req, res) {
     return res.status(ok ? 200 : 401).json({ authenticated: ok, configured: !!token2 });
   }
   if (req.method !== "POST") return res.status(405).json({ error: "Method Not Allowed" });
-  const ip = String(req.headers?.["x-forwarded-for"] || req.socket?.remoteAddress || "unknown").split(",")[0].trim();
+  const ip = String(req.socket?.remoteAddress || "unknown");
   if (tooManyAttempts(ip)) {
     return res.status(429).json({ error: "Muitas tentativas. Espere 15 minutos." });
   }
@@ -3239,6 +3256,7 @@ async function handler12(req, res) {
   if (!checkPassword(String(body2.password || ""))) {
     return res.status(401).json({ error: "Senha incorreta." });
   }
+  attempts.delete(ip);
   return res.status(200).json({ token });
 }
 
@@ -3718,7 +3736,8 @@ async function allRows2(table, cols) {
   return rows;
 }
 function csvCell(v) {
-  const s = v === null || v === void 0 ? "" : String(v);
+  let s = v === null || v === void 0 ? "" : String(v);
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
   return /[",\n\r;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 async function handler17(req, res) {
@@ -4274,6 +4293,7 @@ function startBackup() {
 // server.ts
 var __filename = fileURLToPath(import.meta.url);
 var __dirname = path2.dirname(__filename);
+var SO_LOCAL = process.platform === "win32" && process.env.PERMITIR_REDE !== "1";
 var DIST_DIR = path2.resolve(__dirname, "dist");
 var PORT = process.env.PORT || 3e3;
 var MIME_TYPES = {
@@ -4352,6 +4372,11 @@ var server = http.createServer(async (req, res) => {
     res.end(data);
     return resCompat;
   };
+  if (SO_LOCAL && !/^(::1|(::ffff:)?127\.)/.test(req.socket.remoteAddress || "")) {
+    res.writeHead(403);
+    res.end("Forbidden");
+    return;
+  }
   if (pathname.startsWith("/api")) {
     let bodyData = "";
     req.on("data", (chunk) => {

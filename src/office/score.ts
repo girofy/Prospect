@@ -22,7 +22,6 @@ export function lerFatos(c: Contact): Fatos {
 export function avaliar(c: Contact): { fatos: Fatos; veredito: Veredito; faltando: string[] } {
   const fatos = lerFatos(c);
   const faltando: string[] = [];
-  if ((fatos.fotos ?? 0) < 5) faltando.push('fotos');
   if (!fatos.categoria) faltando.push('ramo');
   if (!fatos.endereco) faltando.push('endereço');
   const sabeAlgo = fatos.fotos !== undefined || fatos.avaliacoes !== undefined || !!fatos.endereco;

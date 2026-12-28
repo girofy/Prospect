@@ -29,6 +29,10 @@ async function tick() {
     if (Date.now() < proximo) return;
 
     const [item, ...resto] = fila;
+    // Sai da fila ANTES de enviar: um erro depois do envio repetia a mesma mensagem a cada 20 segundos.
+    const espera = (3 + Math.random() * 3) * 60_000;
+    await db.saveConfig({ retomadaQueue: resto, retomadaNextAt: new Date(Date.now() + espera).toISOString() });
+    const contato = await db.getContactByPhone(item.phone.split('@')[0]);
     const res = await sendEvolutionText(item.phone, item.text, 2500);
     const quem = item.name || item.phone;
     await db.addAuditLog({
@@ -36,7 +40,7 @@ async function tick() {
       phone: item.phone,
       summary: res.success ? `Retomada enviada para ${quem}` : `Retomada falhou para ${quem}: ${String(res.error).slice(0, 80)}`,
     });
-    if (res.success) {
+    if (res.success && contato) {
       await db.saveMessage({
         id: `out-retomada-${res.messageId || Date.now()}`,
         contactPhone: item.phone.split('@')[0],
@@ -47,8 +51,6 @@ async function tick() {
         status: 'sent',
       } as any);
     }
-    const espera = (3 + Math.random() * 3) * 60_000;
-    await db.saveConfig({ retomadaQueue: resto, retomadaNextAt: new Date(Date.now() + espera).toISOString() });
   } catch (err) {
     console.warn('[Retomada]', err);
   } finally {

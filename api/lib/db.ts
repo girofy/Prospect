@@ -44,7 +44,7 @@ export interface AppConfig {
 
 const DEFAULT_CONFIG: AppConfig = {
   metaPhoneNumberId: '1221241567748320',
-  webhookVerifyToken: 'impossivel2008',
+  webhookVerifyToken: '',
   geminiModel: 'gemini-3.6-flash',
   autoReplyEnabled: true,
   activeGateway: 'direct_pairing',
@@ -159,6 +159,7 @@ function mustOk<T>(res: { data: T; error: any }, context: string): T {
 
 let configCache: AppConfig = { ...DEFAULT_CONFIG };
 let configLoaded = false;
+let configOk = false; // a última leitura deu certo?
 let configLoadPromise: Promise<void> | null = null;
 
 let configLoadedAt = 0;
@@ -167,10 +168,11 @@ const CONFIG_TTL_MS = 20_000;
 async function loadConfigOnce(): Promise<void> {
   try {
     const { data, error } = await supabase().from('app_config').select('data').eq('id', true).maybeSingle();
-    if (!error && data?.data) {
-      configCache = { ...DEFAULT_CONFIG, ...(data.data as AppConfig) };
-    }
+    if (error) throw new Error(error.message);
+    if (data?.data) configCache = { ...DEFAULT_CONFIG, ...(data.data as AppConfig) };
+    configOk = true;
   } catch (err) {
+    configOk = false;
     console.warn('[DB] Falha ao carregar config inicial do Supabase:', err);
   } finally {
     configLoaded = true;
@@ -185,6 +187,22 @@ function ensureConfigLoaded(): Promise<void> {
     configLoadPromise = loadConfigOnce();
   }
   return configLoadPromise;
+}
+
+// Gravar troca a linha inteira. Então relê antes e, se a leitura falhar, NÃO grava: sem isto,
+// ligar o computador antes do Wi-Fi apagava campanhas, chaves e a pausa.
+let filaGravacao: Promise<unknown> = Promise.resolve();
+function gravarConfig(patch: Partial<AppConfig>): Promise<AppConfig> {
+  const vez = filaGravacao.catch(() => {}).then(async () => {
+    await loadConfigOnce();
+    if (!configOk) throw new Error('[DB] Configuração não gravada: o banco não respondeu.');
+    const updated: AppConfig = { ...configCache, ...patch };
+    mustOk(await supabase().from('app_config').upsert({ id: true, data: updated }, { onConflict: 'id' }), 'gravarConfig');
+    configCache = updated;
+    return updated;
+  });
+  filaGravacao = vez;
+  return vez;
 }
 ensureConfigLoaded(); // dispara no import do módulo, sem bloquear
 
@@ -449,11 +467,7 @@ export const db = {
 
   // --- Uso da IA (cota) — grava sem gerar log de auditoria a cada chamada ---
   async saveAiUsage(patch: Partial<Pick<AppConfig, 'aiUsageDay' | 'aiUsageCount' | 'aiPausedUntil' | 'aiPausedModels'>>): Promise<void> {
-    await ensureConfigLoaded();
-    const updated: AppConfig = { ...configCache, ...patch };
-    const res = await supabase().from('app_config').upsert({ id: true, data: updated }, { onConflict: 'id' });
-    if (res.error) console.warn('[DB] saveAiUsage:', res.error.message);
-    configCache = updated;
+    await gravarConfig(patch).catch(err => console.warn('[DB] saveAiUsage:', err?.message));
   },
 
   // --- Aprendizado: lições gravadas a partir de conversas encerradas ---
@@ -502,11 +516,7 @@ export const db = {
   },
 
   async saveConfig(updates: Partial<AppConfig>): Promise<AppConfig> {
-    await ensureConfigLoaded();
-    const updated: AppConfig = { ...configCache, ...updates };
-    const res = await supabase().from('app_config').upsert({ id: true, data: updated }, { onConflict: 'id' });
-    if (res.error) console.warn('[DB] saveConfig:', res.error.message);
-    configCache = updated;
+    const updated = await gravarConfig(updates);
 
     await this.addAuditLog({
       type: 'status_change',

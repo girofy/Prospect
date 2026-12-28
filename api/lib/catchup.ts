@@ -27,6 +27,7 @@ async function tick(): Promise<void> {
   running = true;
   try {
     const cfg = await db.getConfig();
+    if (cfg.autoReplyEnabled === false) return; // desligado em Ajustes
     const pending = cfg.aiPendingPhones || [];
     if (!pending.length) return;
     const phone = pending[0];

@@ -8,17 +8,6 @@ function exactPhone(raw: string): string {
   return d;
 }
 
-function generatePairingCode(): string {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let part1 = '';
-  let part2 = '';
-  for (let i = 0; i < 4; i++) {
-    part1 += chars.charAt(Math.floor(Math.random() * chars.length));
-    part2 += chars.charAt(Math.floor(Math.random() * chars.length));
-  }
-  return `${part1}-${part2}`;
-}
-
 export default async function handler(req: any, res: any) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
@@ -122,8 +111,7 @@ export default async function handler(req: any, res: any) {
         }
 
         if (!code) {
-          code = generatePairingCode();
-          gatewayNotice = 'Código local gerado. Nota: O WhatsApp exige conexão WebSocket ativa (Evolution API) ou Meta Plataforma Comercial para validar o pareamento no celular.';
+          return res.status(502).json({ error: 'A Evolution não devolveu o código. Confira se a janela dela está aberta e tente de novo.' });
         }
 
         const updated = await db.saveConfig({
@@ -152,6 +140,7 @@ export default async function handler(req: any, res: any) {
 
       if (action === 'confirm_paired') {
         const cleanPhone = exactPhone(phoneNumber || config.directPairingPhone || '557488126578');
+        if ((await getEvolutionState()) !== 'open') return res.status(409).json({ error: 'O WhatsApp ainda não conectou. Digite o código no celular e tente de novo.' });
         const now = new Date().toISOString();
 
         await db.saveConfig({

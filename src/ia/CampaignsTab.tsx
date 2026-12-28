@@ -168,7 +168,7 @@ function Detail({ id, onBack }: { id: string; onBack: () => void }) {
         <Card>
           <SectionTitle title="Funil" />
           <div className="grid grid-cols-5 gap-1.5 text-center">
-            {([['Enviadas', f.enviadas, ''], ['Responderam', f.responderam, pct(f.responderam, f.enviadas)], ['Conversa', f.conversa, pct(f.conversa, f.responderam)], ['Interesse', f.interesse, pct(f.interesse, f.responderam)], ['Fechou', f.fechou, pct(f.fechou, f.enviadas)]] as [string, number, string][]).map(([l, v, p]) => (
+            {([['Enviadas', f.enviadas, ''], ['Responderam', f.responderam, pct(f.responderam, f.enviadas)], ['Conversa', f.conversa, pct(f.conversa, f.responderam)], ['Interesse', f.interesse, pct(f.interesse, f.responderam)], ['Reunião', f.fechou, pct(f.fechou, f.enviadas)]] as [string, number, string][]).map(([l, v, p]) => (
               <div key={l} className="rounded-xl bg-[#F6F7FB] py-2"><div className="text-[17px] font-bold tabular-nums text-[#0B0B12]">{v}</div><div className="text-[10px] text-[#5B5F70] leading-tight">{l}</div><div className="text-[10px] font-semibold text-[var(--g-accent)]">{p || ' '}</div></div>
             ))}
           </div>
@@ -302,7 +302,7 @@ export default function CampaignsTab() {
                 <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0 ${pill[c.status]}`}>{c.status}</span>
               </div>
               <div className="mt-3 grid grid-cols-5 gap-1.5 text-center">
-                {([['Enviadas', c.funil.enviadas, ''], ['Responderam', c.funil.responderam, pct(c.funil.responderam, c.funil.enviadas)], ['Conversa', c.funil.conversa, pct(c.funil.conversa, c.funil.responderam)], ['Interesse', c.funil.interesse, pct(c.funil.interesse, c.funil.responderam)], ['Fechou', c.funil.fechou, pct(c.funil.fechou, c.funil.enviadas)]] as [string, number, string][]).map(([l, v, p]) => (
+                {([['Enviadas', c.funil.enviadas, ''], ['Responderam', c.funil.responderam, pct(c.funil.responderam, c.funil.enviadas)], ['Conversa', c.funil.conversa, pct(c.funil.conversa, c.funil.responderam)], ['Interesse', c.funil.interesse, pct(c.funil.interesse, c.funil.responderam)], ['Reunião', c.funil.fechou, pct(c.funil.fechou, c.funil.enviadas)]] as [string, number, string][]).map(([l, v, p]) => (
                   <div key={l} className="rounded-xl bg-[#F6F7FB] py-2"><div className="text-[17px] font-bold tabular-nums text-[#0B0B12]">{v}</div><div className="text-[10px] text-[#5B5F70] leading-tight">{l}</div><div className="text-[10px] font-semibold text-[var(--g-accent)]">{p || ' '}</div></div>
                 ))}
               </div>

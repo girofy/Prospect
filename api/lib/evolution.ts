@@ -1,6 +1,8 @@
 // Cliente server-side da Evolution API (instância conectada no celular).
 // Variáveis: EVOLUTION_URL, EVOLUTION_API_KEY, EVOLUTION_INSTANCE
 
+import { db } from './db';
+
 export interface EvolutionCfg {
   url: string;
   apiKey: string;
@@ -26,6 +28,11 @@ export async function sendEvolutionText(
   }
 
   try {
+    // Trava única: quem pediu para sair não recebe por NENHUM caminho (IA, retomada, campanha, comando do dono).
+    // Se o banco não responder, não envia.
+    const contato = await db.getContactByPhone(phone.split('@')[0]);
+    if (contato?.optOutDetected) return { success: false, error: 'Este contato pediu para não receber mensagens.' };
+
     const res = await fetch(`${cfg.url}/message/sendText/${encodeURIComponent(cfg.instance)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', apikey: cfg.apiKey },
@@ -85,8 +92,11 @@ export async function fetchEvolutionMedia(
   }
 }
 
-// Pedido de saída (LGPD). Frases claras; "sair" e "parar" só entram como pedido completo, não como palavra solta.
-export const OPT_OUT_REGEX = /(não tenho interesse|nao tenho interesse|pare de (me )?mandar|para de (me )?mandar|pare de (me )?enviar|para de (me )?enviar|remove (meu|o meu) (contato|número|numero)|remover (meu )?contato|tirar (me|meu contato) da lista|não me (mande|envie|chame)|nao me (mande|envie|chame)|denunciar|desinscrever|me (tira|tire|remove) (daí|daqui|da lista)|nunca mais|^\s*(parar|stop|sair|cancelar)\s*[.!]*\s*$)/i;
+// Pedido de saída (LGPD). Frases claras valem em qualquer lugar; as curtas ("não quero", "sem interesse", "parar")
+// só valem quando são a mensagem inteira, para "não tenho interesse em app, quero site" não bloquear um lead bom.
+const SAIDA_CLARA = /(n[ãa]o (quero|desejo) (mais )?(receber|contato|mensage)|par[ea] de (me )?(mandar|enviar|chamar)|remov[ea] (o )?(meu )?(contato|n[úu]mero)|remover (meu )?contato|tir(a|e|ar) (me|meu (contato|n[úu]mero)) da lista|me (tira|tire|remove|remova) (da[íi]|daqui|da lista)|n[ãa]o me (mande|envie|chame|mandem|enviem)|denunciar|desinscrever|nunca mais (me )?(mand|envi|cham))/i;
+const SAIDA_CURTA = /^\s*((oi|ol[áa]|bom dia|boa tarde|boa noite)[\s,.!]+)?(n[ãa]o,?\s+)?(n[ãa]o quero( mais)?|n[ãa]o tenho( nenhum)? interesse|sem interesse|n[ãa]o,? obrigad[oa]|parar|pare|stop|sair|cancelar)([\s,.!]+(por favor|pf|obrigad[oa]|no momento|agora|n[ãa]o))*[\s,.!]*$/i;
+export const OPT_OUT_REGEX = { test: (t: string) => SAIDA_CLARA.test(t) || SAIDA_CURTA.test(t) };
 
 // Já existe qualquer mensagem com esse número no WhatsApp conectado? Cobre conversas que o banco não conhece.
 // Confere o número com e sem o 9 do celular. Lança erro se a Evolution não responder (quem chama NÃO envia).

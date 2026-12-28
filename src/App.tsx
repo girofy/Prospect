@@ -2,6 +2,7 @@ import GirofyLogo from './brand/GirofyLogo';
 import Home from './home/Home';
 import { Sidebar, MobileDock } from './ui/Nav';
 import CommandPalette from './ui/CommandPalette';
+import InstallApp from './ui/InstallApp';
 import Escritorio from './office/Escritorio';
 import { useTheme, useFlag } from './ui/theme';
 import { SettingsGroup, SettingsRow } from './ui/Settings';
@@ -158,6 +159,16 @@ async function baixarExport(quando: 'hoje' | 'tudo') {
   URL.revokeObjectURL(url);
 }
 
+// Hoje mostra só a hora; antes disso, a data.
+function quando(iso: string, comHora = false): string {
+  const d = new Date(iso);
+  if (!iso || isNaN(d.getTime())) return '';
+  const hora = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  if (d.toDateString() === new Date().toDateString()) return hora;
+  const dia = d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+  return comHora ? `${dia} ${hora}` : dia;
+}
+
 export default function App() {
   // Public URL routing support for Vercel (/privacy and /data-deletion)
   const [currentPath, setCurrentPath] = useState<string>(() => {
@@ -197,7 +208,7 @@ export default function App() {
     authorizedBusinessNumber: '+55 74 8812-6578',
     appId: '1572840733789529',
     businessId: '1232106109979142',
-    webhookVerifyToken: 'impossivel2008',
+    webhookVerifyToken: '',
     metaAccessTokenMasked: '',
     metaAppSecretMasked: '',
     geminiApiKeyMasked: '',
@@ -212,6 +223,9 @@ export default function App() {
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [selectedPhone, setSelectedPhone] = useState<string>('');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [carregou, setCarregou] = useState(false); // já recebeu a lista ao menos uma vez
+  const [semServidor, setSemServidor] = useState(false);
+  const [apagarTexto, setApagarTexto] = useState('');
   const [isLoadingContacts, setIsLoadingContacts] = useState(false);
   const [isLoadingMessages, setIsLoadingMessages] = useState(false);
   const [isSendingMessage, setIsSendingMessage] = useState(false);
@@ -249,34 +263,22 @@ export default function App() {
   // WhatsApp Direct Pairing (8-digit code for smartphone without QR code)
   const [pairingData, setPairingData] = useState<{
     activeGateway: 'direct_pairing' | 'meta_cloud_api';
-    status: 'connected' | 'pairing' | 'disconnected';
+    status: 'unknown' | 'connected' | 'pairing' | 'disconnected';
     phoneNumber: string;
     pairingCode: string;
     connectedAt: string;
   }>({
     activeGateway: 'direct_pairing',
-    status: 'connected',
-    phoneNumber: '557488126578',
+    status: 'unknown',
+    phoneNumber: '',
     pairingCode: '',
     connectedAt: '',
   });
 
   const [showPairingModal, setShowPairingModal] = useState(false);
-  const [pairingModalTab, setPairingModalTab] = useState<'direct_free' | 'cloud_free' | 'meta_official'>('direct_free');
   const [inputPairPhone, setInputPairPhone] = useState('74988126578');
-  const [inputEvolutionUrl, setInputEvolutionUrl] = useState('https://evolution-zap.onrender.com');
-  const [inputEvolutionKey, setInputEvolutionKey] = useState('');
-  const [showEvolutionAdvanced, setShowEvolutionAdvanced] = useState(false);
   const [isRequestingCode, setIsRequestingCode] = useState(false);
   const [isConfirmingPair, setIsConfirmingPair] = useState(false);
-
-  // Micro-Cadence Cold Outreach (5 to 10 contacts test)
-  const [showCampaignModal, setShowCampaignModal] = useState(false);
-  const [campaignCount, setCampaignCount] = useState<5 | 10>(5);
-  const [campaignCustomMsg, setCampaignCustomMsg] = useState('Bom dia, {nome}! Tudo bem? Vi a empresa de vocês e notei uma grande oportunidade de automação. Vocês já usam IA comercial?');
-  const [isDispatchingCampaign, setIsDispatchingCampaign] = useState(false);
-  const [campaignCountdown, setCampaignCountdown] = useState<number | null>(null);
-  const [campaignDoneCount, setCampaignDoneCount] = useState<number | null>(null);
 
   // Universal File Import state (SVG, PDF, HTML, CSV, TXT, JSON, XML)
   const [showFileImportModal, setShowFileImportModal] = useState(false);
@@ -346,26 +348,32 @@ export default function App() {
   }, [inputPhoneId, inputVerifyToken]);
 
   // Fetch contacts
-  const fetchContacts = useCallback(async () => {
+  const fetchContacts = useCallback(async (): Promise<boolean> => {
     setIsLoadingContacts(true);
     try {
       const res = await fetch('/api/contacts');
       const contentType = res.headers.get('content-type') || '';
       if (res.ok && contentType.includes('application/json')) {
         const data = await res.json();
-        const list: Contact[] = Array.isArray(data) ? data : (data.contacts || []);
+        const list: Contact[] = (Array.isArray(data) ? data : (data.contacts || [])).map((c: Contact) => ({
+          ...c, name: c.name || c.company || c.phone, company: c.company || '', lastInteractionAt: c.lastInteractionAt || c.createdAt || '',
+        }));
+        setCarregou(true);
+        setSemServidor(false);
         setContacts(prev => JSON.stringify(prev) === JSON.stringify(list) ? prev : list);
         if (list.length > 0 && !selectedPhone) {
           setSelectedPhone(list[0].phone);
         }
-      } else if (!res.ok) {
-        console.warn('[Contacts Fetch Error] Response status:', res.status);
+        return true;
       }
+      setSemServidor(true);
     } catch (err) {
       console.error('[Contacts Fetch Error]:', err);
+      setSemServidor(true);
     } finally {
       setIsLoadingContacts(false);
     }
+    return false;
   }, [selectedPhone]);
 
   // Fetch messages for active contact
@@ -439,8 +447,6 @@ export default function App() {
     try {
       const phone = phoneToUse || inputPairPhone || config.directPairingPhone || '557488126578';
       const payload: Record<string, any> = { action: 'request_code', phoneNumber: phone };
-      if (inputEvolutionUrl.trim()) payload.evolutionUrl = inputEvolutionUrl.trim();
-      if (inputEvolutionKey.trim()) payload.evolutionKey = inputEvolutionKey.trim();
 
       const res = await fetch('/api/pairing', {
         method: 'POST',
@@ -462,7 +468,7 @@ export default function App() {
           showToast('Código gerado.');
         }
       } else {
-        showToast('Erro ao gerar código de pareamento');
+        showToast((await res.json().catch(() => ({}))).error || 'Erro ao gerar o código');
       }
     } catch (err: any) {
       showToast(`Falha de rede: ${err?.message}`);
@@ -493,85 +499,12 @@ export default function App() {
         setShowPairingModal(false);
         fetchConfig();
       } else {
-        showToast('Não foi possível confirmar conexão.');
+        showToast((await res.json().catch(() => ({}))).error || 'Não foi possível confirmar.');
       }
     } catch (err: any) {
       showToast(`Erro ao confirmar: ${err?.message}`);
     } finally {
       setIsConfirmingPair(false);
-    }
-  };
-
-  // Switch between Direct Mobile Pairing and Official Meta Cloud API
-  const handleSwitchGateway = async (targetGateway: 'direct_pairing' | 'meta_cloud_api') => {
-    try {
-      const res = await fetch('/api/pairing', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'switch_gateway', gateway: targetGateway })
-      });
-      if (res.ok) {
-        setPairingData(prev => ({ ...prev, activeGateway: targetGateway }));
-        showToast(`Canal ativo alternado para: ${targetGateway === 'direct_pairing' ? 'WhatsApp Celular (Direto)' : 'Meta Cloud API (Oficial)'}`);
-        fetchConfig();
-      }
-    } catch (err: any) {
-      showToast(`Erro ao alternar canal: ${err?.message}`);
-    }
-  };
-
-  // Trigger Safe Micro-Cadence (5 to 10 contacts with 25s delays)
-  const handleStartMicroCampaign = async () => {
-    setIsDispatchingCampaign(true);
-    setCampaignCountdown(25);
-    setCampaignDoneCount(0);
-
-    try {
-      // Pick 5 or 10 leads from CRM or fallback sample leads
-      let leadsToSend = contacts.slice(0, campaignCount);
-      if (leadsToSend.length < campaignCount) {
-        const fallbackLeads = [
-          { phone: '5574988126578', name: 'Girofy Teste', company: 'Girofy Tech' },
-          { phone: '5574991122334', name: 'Marcos Imóveis', company: 'Silva Empreendimentos' },
-          { phone: '5574992233445', name: 'Dra. Beatriz', company: 'Clínica Odonto Viva' },
-          { phone: '5574993344556', name: 'Rodrigo Lima', company: 'Lima Advocacia' },
-          { phone: '5574994455667', name: 'Juliana Fitness', company: 'Studio Fit' },
-          { phone: '5574995566778', name: 'Carlos Automotivo', company: 'Centro Auto Giro' },
-          { phone: '5574996677889', name: 'Fernanda Arquitetura', company: 'Studio Design' },
-          { phone: '5574997788990', name: 'Lucas Restaurante', company: 'Bistrô Sabor' },
-          { phone: '5574998899001', name: 'Patrícia Eventos', company: 'Viva Festas' },
-          { phone: '5574999900112', name: 'Alexandre Tech', company: 'Nexsys Soluções' },
-        ];
-        leadsToSend = [...leadsToSend, ...fallbackLeads].slice(0, campaignCount);
-      }
-
-      const res = await fetch('/api/campaign', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          leads: leadsToSend,
-          customMessage: campaignCustomMsg
-        })
-      });
-
-      if (res.ok) {
-        const data = await res.json();
-        setCampaignDoneCount(data.dispatched || campaignCount);
-        showToast(`${data.dispatched || campaignCount} mensagens cadenciadas enviadas com sucesso!`);
-        fetchContacts();
-        if (leadsToSend[0]?.phone) {
-          setSelectedPhone(leadsToSend[0].phone);
-          setMobilePane('chat');
-        }
-      } else {
-        const errData = await res.json().catch(() => ({}));
-        showToast(errData.error || 'Erro ao iniciar micro-disparo');
-      }
-    } catch (err: any) {
-      showToast(`Falha no micro-disparo: ${err?.message}`);
-    } finally {
-      setIsDispatchingCampaign(false);
-      setCampaignCountdown(null);
     }
   };
 
@@ -685,10 +618,12 @@ export default function App() {
       }
     };
     const interval = setInterval(refresh, 10000);
+    const conexao = setInterval(() => { if (!document.hidden) fetchPairingStatus(); }, 60000);
     document.addEventListener('visibilitychange', refresh);
 
     return () => {
       clearInterval(interval);
+      clearInterval(conexao);
       document.removeEventListener('visibilitychange', refresh);
     };
   }, [fetchConfig, fetchContacts, fetchMessages, checkWhatsAppStatus, fetchAuditLogs, fetchPairingStatus, selectedPhone]);
@@ -699,6 +634,10 @@ export default function App() {
       fetchMessages(selectedPhone);
     }
   }, [selectedPhone, fetchMessages]);
+
+  // Conversa abre na última mensagem
+  const fimRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { const el = fimRef.current; if (el) el.scrollTop = el.scrollHeight; }, [messages, selectedPhone, activeTab, mobilePane]);
 
   const activeContact = useMemo(() => {
     return contacts.find(c => c.phone === selectedPhone) || null;
@@ -734,7 +673,6 @@ export default function App() {
     if (!inputText.trim() || !selectedPhone || isSendingMessage) return;
 
     const text = inputText.trim();
-    setInputText('');
     setIsSendingMessage(true);
 
     try {
@@ -748,16 +686,17 @@ export default function App() {
         })
       });
 
-      if (res.ok) {
-        showToast('Mensagem enviada com sucesso');
-        fetchMessages(selectedPhone);
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success !== false) {
+        setInputText('');
+        showToast('Mensagem enviada');
         fetchContacts();
       } else {
-        const errData = await res.json().catch(() => ({}));
-        showToast(`Erro ao enviar: ${errData.error || 'Falha na Graph API'}`);
+        showToast(`NÃO enviou: ${data.error || data.metaError || 'o WhatsApp não respondeu'}. Seu texto continua aqui.`);
       }
+      fetchMessages(selectedPhone);
     } catch (err: any) {
-      showToast(`Erro de rede: ${err?.message || 'Falha na conexão'}`);
+      showToast('NÃO enviou: sem conexão com o servidor. Seu texto continua aqui.');
     } finally {
       setIsSendingMessage(false);
     }
@@ -959,7 +898,7 @@ export default function App() {
   // Quick replies
   const QUICK_REPLIES = [
     { label: '📅 Reunião 15 min', text: 'Olá! Podemos agendar uma conversa rápida de 15 minutos via Google Meet para analisar o seu cenário e desenhar a melhor solução?' },
-    { label: '🚀 Black Friday', text: 'Promoção de Black Friday até 30/11: R$ 490 no Pix ou 2x de R$ 295. Você vê a prévia antes e só paga depois de aprovar.' },
+    { label: '💰 Preço', text: 'O site fica em R$ 1.200: R$ 600 quando você aprovar a prévia e R$ 600 em 30 dias. Primeiro você vê, depois decide.' },
     { label: '⚙️ Sistemas Sob Medida', text: 'Desenvolvemos sistemas web e automações operacionais sob medida para otimizar processos de vendas e gestão da sua empresa.' },
     { label: '👤 Chamar Especialista', text: 'Compreendo perfeitamente. Estou transferindo o atendimento agora para o nosso especialista humano dar sequência.' }
   ];
@@ -977,12 +916,13 @@ export default function App() {
   const goTab = (t: AppTab) => { setActiveTab(t); if (t === 'conversas') setMobilePane('list'); };
   const abrirIA = (aba: string) => { try { localStorage.setItem('girofy_ia_tab', aba); } catch { /* sem storage */ } setActiveTab('ia'); };
   const openContact = (phone: string) => { setSelectedPhone(phone); setActiveTab('conversas'); setMobilePane('chat'); };
-  const syncAll = () => {
-    fetchContacts();
+  const syncAll = async () => {
+    const ok = await fetchContacts();
+    fetchPairingStatus();
     if (selectedPhone) fetchMessages(selectedPhone);
     fetchAuditLogs();
     checkWhatsAppStatus();
-    showToast('Dados sincronizados');
+    showToast(ok ? 'Dados atualizados' : 'Sem conexão com o servidor. Nada foi atualizado.');
   };
   const waitingCount = contacts.filter(c => c.status === 'aguardando_humano' || (c.unreadCount || 0) > 0).length;
   const navBadges: Partial<Record<AppTab, number>> = { widgets: waitingCount };
@@ -1011,11 +951,11 @@ export default function App() {
             className="flex items-center gap-2 px-3 h-9 rounded-full g-surface border g-line text-xs g-ink transition-colors"
             title="Gerenciar conexão do WhatsApp e Pareamento"
           >
-            <span className={`w-2.5 h-2.5 rounded-full ${pairingData.status === 'connected' ? 'bg-[#34C759]' : 'bg-[#FF6A00]'} animate-pulse`} />
+            <span className={`w-2.5 h-2.5 rounded-full ${pairingData.status === 'connected' ? 'bg-[#34C759]' : pairingData.status === 'unknown' ? 'bg-zinc-400' : 'bg-[#FF6A00]'}`} />
             <span className="font-semibold text-xs truncate max-w-[84px] sm:max-w-none">
               {pairingData.status === 'connected' 
                 ? (pairingData.activeGateway === 'direct_pairing' ? 'WhatsApp Celular' : 'Meta Oficial') 
-                : 'Conectar WhatsApp'}
+                : pairingData.status === 'unknown' ? 'Verificando' : 'Conectar WhatsApp'}
             </span>
           </button>
 
@@ -1050,22 +990,29 @@ export default function App() {
         {/* TOP MOBILE HERO & MODULAR 2x2 WIDGET HUB (Inspired by reference photos) */}
         {/* ========================================================================= */}
         {/* Only shown on main list view or when on widgets tab to keep phone organized */}
-        {activeTab === 'widgets' && (
+        {semServidor && (
+          <div role="alert" className="g-card p-4 flex flex-wrap items-center justify-between gap-3" style={{ borderColor: '#EF4444' }}>
+            <p className="text-[14px] g-ink"><b>Sem conexão com o servidor.</b> {carregou ? 'O que está na tela pode estar velho.' : 'Ligue o Girofy no notebook e tente de novo.'}</p>
+            <button onClick={syncAll} className="min-h-[40px] px-4 rounded-full text-[13px] font-semibold g-nav-on">Tentar de novo</button>
+          </div>
+        )}
+        {!carregou && !semServidor && activeTab !== 'ajustes' && activeTab !== 'ia' && <p className="g-muted text-[14px] text-center py-16">Carregando…</p>}
+        {carregou && activeTab === 'widgets' && (
           <div className="max-w-5xl mx-auto w-full">
             <Home contacts={contacts} onOpen={openContact} showGame={showGoals} setShowGame={setShowGoals} />
           </div>
         )}
 
-        {activeTab === 'escritorio' && <Escritorio contacts={contacts} onOpen={openContact} semWhatsapp={pairingData.status !== 'connected'} />}
+        {carregou && activeTab === 'escritorio' && <Escritorio contacts={contacts} onOpen={openContact} semWhatsapp={pairingData.status === 'disconnected'} />}
 
         {/* ========================================================================= */}
         {/* TAB 1: CONVERSAS & CRM (Clean Mobile-First Master/Detail Flow) */}
         {/* ========================================================================= */}
-        {activeTab === 'conversas' && (
-          <div className="flex-1 flex flex-col md:flex-row gap-4 min-h-[550px]">
+        {carregou && activeTab === 'conversas' && (
+          <div className="flex flex-col md:flex-row gap-4 h-[calc(100dvh-190px)] sm:h-[calc(100dvh-140px)] min-h-[420px]">
             
             {/* Contacts Column: Visible on desktop OR on mobile when mobilePane === 'list' */}
-            <div className={`w-full md:w-88 lg:w-96 flex flex-col apple-card p-4 sm:p-5 overflow-hidden gap-4 ${
+            <div className={`w-full md:w-88 lg:w-96 min-h-0 flex-1 md:flex-none flex-col apple-card p-4 sm:p-5 overflow-hidden gap-4 ${
               mobilePane === 'chat' ? 'hidden md:flex' : 'flex'
             }`}>
               
@@ -1081,16 +1028,6 @@ export default function App() {
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
-                  {contacts.length > 0 && (
-                    <button
-                      onClick={() => setShowConfirmClearModal(true)}
-                      className="p-2 rounded-xl text-zinc-400 hover:text-red-600 hover:bg-red-50 transition-colors"
-                      title="Limpar todos os leads do CRM"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  )}
-
                   <button
                     onClick={() => setShowFileImportModal(true)}
                     className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-[#34C759] text-white hover:bg-[#2EB84E] shadow-xs transition-colors"
@@ -1151,6 +1088,8 @@ export default function App() {
                     <RefreshCw className="w-6 h-6 mx-auto mb-2 text-zinc-400 animate-spin" />
                     Carregando contatos...
                   </div>
+                ) : filteredContacts.length === 0 && contacts.length > 0 ? (
+                  <p className="p-8 text-center text-sm g-muted">Nenhum lead com esse filtro.</p>
                 ) : filteredContacts.length === 0 ? (
                   <div className="p-6 text-center text-sm text-zinc-500 flex flex-col items-center gap-3 bg-[#FAFAFC] rounded-3xl border border-dashed border-black/[0.08] my-4">
                     <div className="w-14 h-14 rounded-3xl bg-[#34C759]/15 text-[#248A3D] flex items-center justify-center">
@@ -1217,7 +1156,7 @@ export default function App() {
                               {contact.name}
                             </h4>
                             <span className="text-[11px] text-zinc-400 shrink-0 font-medium tabular-nums">
-                              {contact.lastInteractionAt ? new Date(contact.lastInteractionAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : ''}
+                              {quando(contact.lastInteractionAt)}
                             </span>
                           </div>
 
@@ -1254,7 +1193,7 @@ export default function App() {
             </div>
 
             {/* Chat Column: Visible on desktop OR on mobile when mobilePane === 'chat' */}
-            <div className={`flex-1 flex flex-col apple-card overflow-hidden ${
+            <div className={`flex-1 min-h-0 min-w-0 flex-col apple-card overflow-hidden ${
               mobilePane === 'list' ? 'hidden md:flex' : 'flex'
             }`}>
               
@@ -1269,12 +1208,12 @@ export default function App() {
                       className="md:hidden flex items-center gap-1.5 p-2 -ml-2 text-[var(--g-accent)] hover:bg-black/[0.04] text-sm font-bold rounded-xl transition-colors"
                     >
                       <ChevronLeft className="w-5 h-5" />
-                      <span>Voltar</span>
+                      <span className="sr-only">Voltar</span>
                     </button>
 
                     {/* Active Contact Identity */}
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-11 h-11 rounded-2xl bg-[var(--g-accent)]/10 text-[var(--g-accent)] flex items-center justify-center font-extrabold text-base shrink-0 shadow-xs">
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                      <div className="hidden sm:flex w-11 h-11 rounded-2xl bg-[var(--g-accent)]/10 text-[var(--g-accent)] items-center justify-center font-extrabold text-base shrink-0 shadow-xs">
                         {activeContact.name.charAt(0).toUpperCase()}
                       </div>
                       <div className="min-w-0">
@@ -1317,7 +1256,7 @@ export default function App() {
                           title="Pausar IA e assumir o atendimento manualmente"
                         >
                           <Pause className="w-3.5 h-3.5" />
-                          <span>Assumir Humano</span>
+                          <span>Assumir</span>
                         </button>
                       )}
                     </div>
@@ -1340,7 +1279,7 @@ export default function App() {
                   </div>
 
                   {/* Messages Stream (Spacious, modern bubbles) */}
-                  <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4 bg-[#FBFBFD]">
+                  <div ref={fimRef} className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 space-y-4 bg-[#FBFBFD]">
                     {isLoadingMessages && messages.length === 0 ? (
                       <div className="p-8 text-center text-sm text-zinc-400">
                         <RefreshCw className="w-5 h-5 mx-auto mb-2 animate-spin" />
@@ -1373,7 +1312,7 @@ export default function App() {
                               </span>
                               <span>·</span>
                               <span className="tabular-nums">
-                                {new Date(msg.timestamp).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+                                {quando(msg.timestamp, true)}{msg.status === 'failed' && <b className="text-[#FF3B30]"> · não enviada</b>}
                               </span>
                             </div>
 
@@ -1412,13 +1351,13 @@ export default function App() {
                       onChange={e => setInputText(e.target.value)}
                       placeholder={`Responder a ${activeContact.name} no WhatsApp...`}
                       disabled={isSendingMessage}
-                      className="flex-1 px-4 py-3 text-sm bg-[#F6F7FB] border border-black/[0.08] rounded-2xl text-[#0B0B12] placeholder-zinc-400 focus:outline-none focus:border-[var(--g-accent)] focus:bg-white transition-all"
+                      className="flex-1 min-w-0 px-4 py-3 text-sm bg-[#F6F7FB] border border-black/[0.08] rounded-2xl text-[#0B0B12] placeholder-zinc-400 focus:outline-none focus:border-[var(--g-accent)] focus:bg-white transition-all"
                     />
                     <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         type="button"
                         onClick={() => handleOpenWhatsAppDirect()}
-                        className="px-4 py-3 rounded-2xl bg-[#34C759] hover:bg-[#2EB84E] text-white font-bold text-xs flex items-center gap-1.5 transition-all shadow-sm"
+                        className="px-4 py-3 rounded-2xl bg-[#34C759] hover:bg-[#2EB84E] text-white font-bold text-xs hidden sm:flex items-center gap-1.5 transition-all shadow-sm"
                         title="Abrir diretamente no WhatsApp do celular (Sem API / Grátis)"
                       >
                         <ExternalLink className="w-4 h-4" />
@@ -1480,13 +1419,14 @@ export default function App() {
               <SettingsRow
                 icon={<Link2 className="w-[18px] h-[18px]" />}
                 label="WhatsApp"
-                hint={pairingData.status === 'connected' ? (pairingData.phoneNumber ? `Conectado · ${pairingData.phoneNumber}` : 'Conectado') : 'Desconectado. Toque para parear.'}
+                hint={pairingData.status === 'connected' ? (pairingData.phoneNumber ? `Conectado · ${pairingData.phoneNumber}` : 'Conectado') : pairingData.status === 'unknown' ? 'Sem resposta do servidor' : 'Desconectado. Toque para parear.'}
                 right={<span className={`w-2.5 h-2.5 rounded-full ${pairingData.status === 'connected' ? 'bg-[#34C759]' : 'bg-[#FF9500]'}`} aria-hidden />}
                 onClick={() => setShowPairingModal(true)}
               />
             </SettingsGroup>
 
             <SettingsGroup title="Inteligência artificial">
+              <SettingsRow icon={<Bot className="w-[18px] h-[18px]" />} label="Resposta automática" hint={config.autoReplyEnabled ? 'A IA responde quem chamar' : 'Desligada: quem chamar fica esperando você'} right={<Switch on={config.autoReplyEnabled} onChange={handleToggleAutoReply} label="Resposta automática" />} />
               <SettingsRow icon={<Cpu className="w-[18px] h-[18px]" />} label="Chaves e modelos" hint="Gemini, Groq e a ordem dos modelos" onClick={() => abrirIA('modelos')} />
               <SettingsRow icon={<BookOpen className="w-[18px] h-[18px]" />} label="Base de conhecimento" hint="O que o agente sabe sobre a Girofy" onClick={() => abrirIA('conhecimento')} />
             </SettingsGroup>
@@ -1523,6 +1463,8 @@ export default function App() {
               />
             </SettingsGroup>
 
+            <InstallApp />
+
             <SettingsGroup title="Atividade recente">
               <details className="group">
                 <summary className="px-4 min-h-[60px] flex items-center justify-between cursor-pointer list-none">
@@ -1542,6 +1484,8 @@ export default function App() {
                 </ul>
               </details>
             </SettingsGroup>
+
+            {contacts.length > 0 && <button onClick={() => { setApagarTexto(''); setShowConfirmClearModal(true); }} className="mx-auto block min-h-[44px] px-4 text-[13px] text-[#c42b22]">Apagar todos os leads e conversas</button>}
           </div>
         )}
       </main>
@@ -1647,7 +1591,7 @@ export default function App() {
                     Conexão WhatsApp
                   </h3>
                   <p className="text-xs text-zinc-500 font-medium">
-                    100% no celular · Sem taxas de marketing
+                    Conecte com o código de 8 dígitos
                   </p>
                 </div>
               </div>
@@ -1659,99 +1603,8 @@ export default function App() {
               </button>
             </div>
 
-            {/* 3-Way Mode Switcher */}
-            <div className="flex p-1 bg-[#E5E5EA]/70 rounded-2xl gap-1 mb-4">
-              <button
-                type="button"
-                onClick={() => setPairingModalTab('direct_free')}
-                className={`flex-1 py-2 px-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center gap-1 ${
-                  pairingModalTab === 'direct_free'
-                    ? 'bg-white text-[#0B0B12] shadow-xs'
-                    : 'text-zinc-500 hover:text-zinc-800'
-                }`}
-              >
-                <span className="w-2 h-2 rounded-full bg-[#34C759]" />
-                <span className="truncate">Direto Celular (R$ 0)</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setPairingModalTab('cloud_free')}
-                className={`flex-1 py-2 px-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center gap-1 ${
-                  pairingModalTab === 'cloud_free'
-                    ? 'bg-white text-[#0B0B12] shadow-xs'
-                    : 'text-zinc-500 hover:text-zinc-800'
-                }`}
-              >
-                <span className="w-2 h-2 rounded-full bg-[var(--g-accent)]" />
-                <span className="truncate">Nuvem 24h Grátis</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setPairingModalTab('meta_official')}
-                className={`flex-1 py-2 px-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center gap-1 ${
-                  pairingModalTab === 'meta_official'
-                    ? 'bg-white text-[#0B0B12] shadow-xs'
-                    : 'text-zinc-500 hover:text-zinc-800'
-                }`}
-              >
-                <span className="w-2 h-2 rounded-full bg-zinc-400" />
-                <span className="truncate">Meta Cloud</span>
-              </button>
-            </div>
-
-            {/* TAB 1: 100% FREE WHATSAPP DIRECT (ZERO API / NO TOKEN / NO SERVERS) */}
-            {pairingModalTab === 'direct_free' && (
-              <div className="space-y-4">
-                <div className="p-4 rounded-2xl bg-[#34C759]/10 border border-[#34C759]/20 space-y-2">
-                  <div className="text-xs font-bold text-[#248A3D] flex items-center gap-1.5">
-                    <CheckCircle2 className="w-4 h-4 shrink-0" />
-                    <span>Modo 100% Gratuito · Sem API · Sem Tokens</span>
-                  </div>
-                  <p className="text-xs text-zinc-700 leading-relaxed">
-                    Você <strong>não precisa de servidor</strong>, não precisa de tokens da Meta e <strong>não paga nada</strong>.
-                  </p>
-                  <p className="text-[11px] text-zinc-600 leading-relaxed">
-                    Ao conversar com qualquer lead ou fazer micro-disparos, toque em <strong>"WhatsApp Direto"</strong>: o app abre a conversa oficial no seu celular com o texto personalizado já preenchido. É só tocar em enviar!
-                  </p>
-                </div>
-
-                <div className="p-3.5 rounded-2xl bg-zinc-50 border border-black/[0.06] space-y-2">
-                  <span className="text-xs font-bold text-zinc-800 block">Vantagens deste modo:</span>
-                  <ul className="text-xs text-zinc-600 space-y-1.5 list-none">
-                    <li className="flex items-center gap-2">
-                      <Check className="w-3.5 h-3.5 text-[#34C759] shrink-0" />
-                      <span><strong>R$ 0,00 de custo:</strong> nunca é cobrado por mensagens.</span>
-                    </li>
-                    <li className="flex items-center gap-2">
-                      <Check className="w-3.5 h-3.5 text-[#34C759] shrink-0" />
-                      <span><strong>Zero risco de bloqueio:</strong> o envio é feito pelo app oficial do seu aparelho.</span>
-                    </li>
-                    <li className="flex items-center gap-2">
-                      <Check className="w-3.5 h-3.5 text-[#34C759] shrink-0" />
-                      <span><strong>CRM integrado:</strong> as mensagens ficam salvas no histórico do cliente.</span>
-                    </li>
-                  </ul>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    handleSwitchGateway('direct_pairing');
-                    showToast('Modo WhatsApp Direto ativado! Use o botão "WhatsApp" em qualquer lead.');
-                    setShowPairingModal(false);
-                  }}
-                  className="w-full py-3.5 rounded-2xl bg-[#34C759] text-white text-sm font-bold hover:bg-[#2EB84E] shadow-sm transition-all flex items-center justify-center gap-2"
-                >
-                  <Smartphone className="w-4 h-4" />
-                  <span>Usar Modo Direto Grátis</span>
-                </button>
-              </div>
-            )}
-
             {/* TAB 2: FREE CLOUD 24H (EVOLUTION API ON FREE CONTAINER - KOYEB/RENDER) */}
-            {pairingModalTab === 'cloud_free' && (
+            {(
               <div className="space-y-4">
                 
                 {/* Active Connection Banner if connected */}
@@ -1761,70 +1614,15 @@ export default function App() {
                       <CheckCircle2 className="w-5 h-5 text-[#34C759] shrink-0" />
                       <div className="min-w-0">
                         <div className="text-xs font-bold text-[#0B0B12] truncate">
-                          Nuvem Conectada ao WhatsApp
+                          WhatsApp conectado
                         </div>
                         <div className="text-[11px] text-zinc-600 font-mono">
                           +{pairingData.phoneNumber || config.directPairingPhone || '557488126578'}
                         </div>
                       </div>
                     </div>
-                    <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#34C759] text-white shrink-0">
-                      Ativo 24h
-                    </span>
                   </div>
                 )}
-
-                {/* Step-by-Step Free Cloud Guide */}
-                <div className="p-3.5 rounded-2xl bg-[var(--g-accent)]/10 border border-[var(--g-accent)]/20 space-y-2">
-                  <div className="text-xs font-bold text-[var(--g-accent)] flex items-center gap-1.5">
-                    <Cpu className="w-4 h-4" />
-                    <span>Como ter seu WhatsApp 24h na Nuvem Grátis (R$ 0,00)</span>
-                  </div>
-                  <p className="text-[11px] text-zinc-700 leading-relaxed">
-                    Para o robô responder sozinho na nuvem 24 horas por dia (sem precisar do seu celular ligado ou de internet), basta rodar a <strong>Evolution API (código aberto e grátis)</strong> em um servidor com plano gratuito vitalício:
-                  </p>
-                  <ol className="text-[11px] text-zinc-600 space-y-1.5 list-decimal pl-4">
-                    <li>No <strong>render.com</strong>, toque em <strong>+ New &gt; Web Service &gt; Existing Image</strong>.</li>
-                    <li>Imagem pública oficial: <code className="bg-white/80 px-1.5 py-0.5 rounded font-mono font-bold text-[11px] text-[var(--g-accent)]">evoapicloud/evolution-api:v2.2.0</code></li>
-                    <li>Adicione as variáveis de ambiente:
-                      <div className="mt-1 space-y-0.5 font-mono text-[10px] text-zinc-700 bg-white/70 p-1.5 rounded">
-                        <div>AUTHENTICATION_API_KEY = (crie uma chave longa e aleatória)</div>
-                        <div>SERVER_TYPE = http</div>
-                        <div>DATABASE_ENABLED = false</div>
-                      </div>
-                    </li>
-                    <li>Cole a URL gerada abaixo junto com a chave e gere o código real de 8 dígitos!</li>
-                  </ol>
-                </div>
-
-                {/* Server URL and Key Inputs */}
-                <div className="space-y-2.5 p-3.5 bg-zinc-50 border border-black/[0.06] rounded-2xl">
-                  <div>
-                    <label className="block text-[11px] font-bold text-zinc-700 mb-1">
-                      URL da sua Evolution API Gratuita
-                    </label>
-                    <input
-                      type="text"
-                      value={inputEvolutionUrl}
-                      onChange={e => setInputEvolutionUrl(e.target.value)}
-                      placeholder="Ex: https://meu-zap.koyeb.app"
-                      className="w-full px-3 py-2 text-xs font-mono bg-white border border-black/[0.08] rounded-xl text-[#0B0B12] focus:outline-none focus:border-[var(--g-accent)]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-bold text-zinc-700 mb-1">
-                      Chave API da sua Evolution (AUTHENTICATION_API_KEY)
-                    </label>
-                    <input
-                      type="password"
-                      value={inputEvolutionKey}
-                      onChange={e => setInputEvolutionKey(e.target.value)}
-                      placeholder="Ex: minhachave123"
-                      className="w-full px-3 py-2 text-xs font-mono bg-white border border-black/[0.08] rounded-xl text-[#0B0B12] focus:outline-none focus:border-[var(--g-accent)]"
-                    />
-                  </div>
-                </div>
 
                 {/* Phone Number Input Form */}
                 <div>
@@ -1886,172 +1684,6 @@ export default function App() {
               </div>
             )}
 
-            {/* TAB 3: OFFICIAL META CLOUD API (PRESERVED) */}
-            {pairingModalTab === 'meta_official' && (
-              <div className="space-y-4">
-                <div className="p-3.5 rounded-2xl bg-[var(--g-accent)]/10 border border-[var(--g-accent)]/20 space-y-2">
-                  <div className="text-xs font-bold text-[var(--g-accent)] flex items-center gap-1.5">
-                    <ShieldCheck className="w-4 h-4" />
-                    <span>Configuração Meta Cloud API Preservada</span>
-                  </div>
-                  <div className="text-xs text-zinc-600 space-y-1 font-mono">
-                    <div>Número: <strong>+55 74 8812-6578</strong></div>
-                    <div>Phone ID: <strong>{config.metaPhoneNumberId}</strong></div>
-                    <div>App ID: <strong>{config.appId}</strong></div>
-                    <div>Webhook: <strong>{config.webhookVerifyToken}</strong></div>
-                  </div>
-                </div>
-
-                <p className="text-xs text-zinc-500 font-medium leading-relaxed">
-                  A Meta concede 1.000 conversas gratuitas por mês. Requer apenas colar o Token de Acesso temporário ou permanente nos Ajustes.
-                </p>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    handleSwitchGateway('meta_cloud_api');
-                    showToast('Meta Cloud API selecionada como canal de envio.');
-                    setShowPairingModal(false);
-                  }}
-                  className="w-full py-3.5 rounded-2xl bg-[var(--g-accent)] text-white text-sm font-bold hover:bg-[#0F25C9] shadow-sm transition-all"
-                >
-                  Usar Meta Cloud API
-                </button>
-              </div>
-            )}
-
-          </div>
-        </div>
-      )}
-
-      {/* MICRO-CADENCE TEST DISPATCH MODAL (5 TO 10 CONTACTS) */}
-      {showCampaignModal && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-          <div className="apple-widget bg-white w-full max-w-md rounded-3xl p-5 sm:p-6 shadow-2xl animate-in fade-in zoom-in-95 my-auto max-h-[90vh] overflow-y-auto">
-            
-            {/* Header */}
-            <div className="flex items-center justify-between pb-3 border-b border-black/[0.06] mb-4">
-              <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-2xl bg-[#FF6A00]/15 text-[#FF6A00] flex items-center justify-center font-bold">
-                  <Send className="w-5 h-5 stroke-[2.2]" />
-                </div>
-                <div>
-                  <h3 className="text-base font-extrabold text-[#0B0B12] tracking-tight">
-                    Micro-Disparos Frios
-                  </h3>
-                  <p className="text-xs text-zinc-500 font-medium">
-                    5 a 10 contatos · Delay seguro de 25s
-                  </p>
-                </div>
-              </div>
-              <button
-                onClick={() => setShowCampaignModal(false)}
-                className="w-8 h-8 rounded-full bg-zinc-100 flex items-center justify-center text-zinc-500 hover:text-zinc-800 transition-colors"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="space-y-4">
-              
-              {/* Batch Selector (5 or 10) */}
-              <div>
-                <label className="block text-xs font-bold text-zinc-700 mb-1.5">
-                  Quantidade de Contatos de Teste
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setCampaignCount(5)}
-                    className={`py-3 px-4 rounded-2xl text-xs font-bold border transition-all flex flex-col items-center justify-center gap-0.5 ${
-                      campaignCount === 5
-                        ? 'border-[var(--g-accent)] bg-[var(--g-accent)]/5 text-[var(--g-accent)]'
-                        : 'border-black/[0.08] bg-[#F6F7FB] text-zinc-600'
-                    }`}
-                  >
-                    <span className="text-base font-extrabold">5 Contatos</span>
-                    <span className="text-[10px] text-zinc-400">Recomendado para teste</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setCampaignCount(10)}
-                    className={`py-3 px-4 rounded-2xl text-xs font-bold border transition-all flex flex-col items-center justify-center gap-0.5 ${
-                      campaignCount === 10
-                        ? 'border-[var(--g-accent)] bg-[var(--g-accent)]/5 text-[var(--g-accent)]'
-                        : 'border-black/[0.08] bg-[#F6F7FB] text-zinc-600'
-                    }`}
-                  >
-                    <span className="text-base font-extrabold">10 Contatos</span>
-                    <span className="text-[10px] text-zinc-400">Lote máximo de segurança</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Message Template Input */}
-              <div>
-                <label className="block text-xs font-bold text-zinc-700 mb-1.5">
-                  Mensagem de Abordagem Inicial (Bom dia)
-                </label>
-                <textarea
-                  rows={3}
-                  value={campaignCustomMsg}
-                  onChange={e => setCampaignCustomMsg(e.target.value)}
-                  className="w-full px-4 py-3 text-xs bg-[#F6F7FB] border border-black/[0.08] rounded-2xl text-[#0B0B12] focus:outline-none focus:border-[var(--g-accent)] focus:bg-white resize-none"
-                />
-                <span className="text-[11px] text-zinc-400 block mt-1">
-                  Variáveis suportadas: <code>{'{nome}'}</code> e <code>{'{empresa}'}</code>.
-                </span>
-              </div>
-
-              {/* Human SDR AI Guarantee Note */}
-              <div className="p-3.5 rounded-2xl bg-[var(--g-accent)]/10 border border-[var(--g-accent)]/20 space-y-1">
-                <div className="text-xs font-bold text-[var(--g-accent)] flex items-center gap-1.5">
-                  <Bot className="w-4 h-4" />
-                  <span>Respostas Humanas Enxutas (10 a 15 palavras)</span>
-                </div>
-                <p className="text-[11px] text-zinc-600 leading-relaxed">
-                  Assim que o lead responder "Bom dia", o motor Gemini SDR assume com respostas curtas e naturais de 10 a 15 palavras, sem textos longos ou robóticos.
-                </p>
-              </div>
-
-              {/* Progress Animation during Dispatch */}
-              {isDispatchingCampaign && (
-                <div className="p-4 rounded-2xl bg-zinc-900 text-white space-y-2">
-                  <div className="flex items-center justify-between text-xs font-bold">
-                    <span className="flex items-center gap-2">
-                      <RefreshCw className="w-3.5 h-3.5 animate-spin text-[#34C759]" />
-                      Cadenciando disparos...
-                    </span>
-                    <span className="text-[#34C759] font-mono">Intervalo de 25s</span>
-                  </div>
-                  <div className="w-full bg-zinc-800 h-2 rounded-full overflow-hidden">
-                    <div className="bg-[#34C759] h-full w-2/3 rounded-full animate-pulse" />
-                  </div>
-                </div>
-              )}
-
-              {/* Action Buttons */}
-              <div className="flex items-center justify-end gap-2.5 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowCampaignModal(false)}
-                  className="px-4 py-2.5 text-xs font-bold rounded-xl text-zinc-600 hover:bg-black/[0.04]"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="button"
-                  disabled={isDispatchingCampaign}
-                  onClick={handleStartMicroCampaign}
-                  className="px-5 py-3 text-xs font-bold rounded-xl bg-[#FF6A00] text-white hover:bg-[#E08500] shadow-sm transition-all flex items-center gap-1.5 disabled:opacity-50"
-                >
-                  <Send className="w-4 h-4" />
-                  <span>{isDispatchingCampaign ? 'Disparando...' : `Iniciar Disparo (${campaignCount} Leads)`}</span>
-                </button>
-              </div>
-
-            </div>
           </div>
         </div>
       )}
@@ -2249,8 +1881,9 @@ export default function App() {
               Limpar Todos os Leads do CRM?
             </h3>
             <p className="text-xs text-zinc-500 font-medium mb-5 leading-relaxed">
-              Esta ação removerá todos os contatos e mensagens registradas. Você poderá adicionar novos leads a qualquer momento enviando um arquivo ou cadastrando novos números.
+              Esta ação removerá todos os contatos e mensagens registradas. <b>Não dá para desfazer.</b> Para confirmar, escreva APAGAR.
             </p>
+            <input value={apagarTexto} onChange={e => setApagarTexto(e.target.value)} aria-label="Escreva APAGAR para confirmar" className="w-full mb-4 px-4 py-3 rounded-xl border text-[16px]" />
 
             <div className="flex items-center justify-end gap-2.5">
               <button
@@ -2263,7 +1896,7 @@ export default function App() {
               </button>
               <button
                 type="button"
-                disabled={isClearingCrm}
+                disabled={isClearingCrm || apagarTexto.trim() !== 'APAGAR'}
                 onClick={handleClearAllContacts}
                 className="px-5 py-2.5 text-xs font-bold rounded-xl bg-red-600 text-white hover:bg-red-700 shadow-xs disabled:opacity-50"
               >
