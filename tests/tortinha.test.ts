@@ -87,7 +87,7 @@ const ve = (o: any) => { mundo.ver = async () => JSON.stringify(o); };
 test('comprovante antes de fechar: vai junto no pedido, sem confirmar pagamento', async () => {
   await txt(A, 'Quero uma tortinha!'); await msg(A, onde); ve({ tipo: 'comprovante', valor: '20,00', recebedor: 'Júlio César', data: '01/01 09:10' }); await msg(A, foto);
   ia.push({ resposta: 'ok', qtd: 2, fechar: true }); await responder(A); const p = [...ped.values()][0];
-  assert.match(p.comprovante, /R\$ 20,00, para Júlio César/); assert.match(saida[0], /recebi teu comprovante e vou conferir/); assert.ok(avisos.includes('Comprovante de Pix')); assert.equal(conv.get(A)!.comprovante, '');
+  assert.match(p.comprovante, /R\$ 20,00, para Júlio César/); assert.match(saida[0], /no Pix/); assert.doesNotMatch(saida[0], /comprovante/); assert.ok(avisos.includes('Comprovante de Pix')); assert.equal(conv.get(A)!.comprovante, '');
 });
 test('comprovante em PDF depois do pedido fechado entra no pedido certo', async () => {
   await pedir(A, 1); await pedir(B, 1); ve({ tipo: 'comprovante', valor: 10 }); await msg(B, pdf); const [a, b] = [...ped.values()]; assert.equal(a.comprovante, ''); assert.match(b.comprovante, /10,00/);
@@ -105,4 +105,10 @@ test('comprovante repetido ou de valor menor acende alerta', async () => {
   const codigo = 'E1234567820270101091012345'; await pedir(A, 2); await pedir(B, 2);
   ve({ tipo: 'comprovante', valor: 20, codigo }); await msg(A, foto); ve({ tipo: 'comprovante', valor: 5, codigo }); await msg(B, foto);
   const [a, b] = [...ped.values()]; assert.doesNotMatch(a.comprovante, /ATENÇÃO/); assert.match(b.comprovante, /JÁ USADO/); assert.match(b.comprovante, /menor que os R\$ 20/);
+});
+test('comprovante não tem resposta, mas avisa o dono; pergunta pendente continua valendo', async () => {
+  await pedir(A, 1); const s = saida.length; ve({ tipo: 'comprovante', valor: 10 });
+  await msg(A, foto); await msg(A, { imageMessage: { mimetype: 'image/jpeg', caption: 'tá aí o pix' } }); ia.push({ resposta: 'não era pra sair' }); await responder(A);
+  assert.equal(saida.length, s); assert.ok(avisos.includes('Comprovante de Pix')); ia = [];
+  await txt(A, 'demora muito?'); await msg(A, foto); ia.push({ resposta: 'Já já chega!' }); await responder(A); assert.equal(saida.at(-1), 'Já já chega!');
 });
