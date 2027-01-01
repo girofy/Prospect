@@ -201,7 +201,7 @@ async function pauseModel(item: ChainItem, ms = 60 * 60_000): Promise<void> {
   await db.saveAiUsage({ aiPausedModels: { ...(cfg.aiPausedModels || {}), [pauseKey(item)]: until } });
 }
 
-async function callGemini(apiKey: string, model: string, text: string, media?: IncomingMedia): Promise<string> {
+async function callGemini(apiKey: string, model: string, text: string, media?: IncomingMedia, maxTokens = 200): Promise<string> {
   const ai = new GoogleGenAI({ apiKey });
   const parts: any[] = [];
   if (media) parts.push({ inlineData: { mimeType: media.mimeType, data: media.data } });
@@ -209,7 +209,7 @@ async function callGemini(apiKey: string, model: string, text: string, media?: I
   const response = await ai.models.generateContent({
     model,
     contents: [{ role: 'user', parts }],
-    config: { temperature: 0.7, maxOutputTokens: 200, thinkingConfig: { thinkingBudget: 0 } },
+    config: { temperature: 0.7, maxOutputTokens: maxTokens, thinkingConfig: { thinkingBudget: 0 } },
   });
   return response.text ? response.text.trim() : '';
 }
@@ -524,6 +524,29 @@ Responda SOMENTE um JSON, sem texto fora dele:
     } catch (err: any) {
       const msg = String(err?.message || err);
       console.error(`[Dono] ${item.model} falhou:`, msg.slice(0, 200));
+      if (err?.status === 429 || /429|RESOURCE_EXHAUSTED/i.test(msg)) await pauseModel(item, err?.pauseMs ?? pauseMsFrom(msg));
+    }
+  }
+  return null;
+}
+
+// Texto puro pela mesma cadeia de modelos, sem a persona da Girofy. Usado por outros atendentes (ex.: tortinha).
+export async function completarTexto(prompt: string): Promise<string | null> {
+  const cfg = await db.getConfig();
+  const geminiKey = (cfg.geminiApiKey || process.env.GEMINI_API_KEY || '').trim();
+  const groqKey = (cfg.groqApiKey || process.env.GROQ_API_KEY || '').trim();
+  for (const item of chainFrom(cfg)) {
+    if (isPaused(cfg, item)) continue;
+    if (item.provider === 'gemini' && !geminiKey) continue;
+    if (item.provider === 'groq' && !groqKey) continue;
+    if (item.provider === 'cf' && !cfConfigured()) continue;
+    if (!(await reserveAiCall())) return null;
+    try {
+      const out = item.provider === 'gemini' ? await callGemini(geminiKey, item.model, prompt, undefined, 400) : item.provider === 'cf' ? await callCf(prompt) : await callGroq(groqKey, item.model, prompt);
+      if (out) return out;
+    } catch (err: any) {
+      const msg = String(err?.message || err);
+      console.error(`[IA] ${item.model} falhou:`, msg.slice(0, 200));
       if (err?.status === 429 || /429|RESOURCE_EXHAUSTED/i.test(msg)) await pauseModel(item, err?.pauseMs ?? pauseMsFrom(msg));
     }
   }

@@ -6,12 +6,12 @@ import { foraDoExpediente } from './expediente';
 const TOPIC = (process.env.NTFY_TOPIC || '').trim();
 const OWNER = (process.env.OWNER_PHONE || '5574981017188').replace(/\D/g, '');
 
-export async function pushOwner(title: string, text: string, urgent = false): Promise<boolean> {
+export async function pushOwner(title: string, text: string, urgent = false, extra: { max?: boolean; clique?: string } = {}): Promise<boolean> {
   if (!TOPIC) return false;
   try {
     const res = await fetch(`https://ntfy.sh/${encodeURIComponent(TOPIC)}`, {
       method: 'POST',
-      headers: { Title: encodeURIComponent(title).slice(0, 200), Priority: urgent ? '4' : '3', Tags: urgent ? 'rotating_light' : 'bell' },
+      headers: { Title: encodeURIComponent(title).slice(0, 200), Priority: extra.max ? '5' : urgent ? '4' : '3', Tags: urgent ? 'rotating_light' : 'bell', ...(extra.clique ? { Click: extra.clique } : {}) },
       body: text.slice(0, 400),
       signal: AbortSignal.timeout(10_000),
     });
