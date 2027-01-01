@@ -15,6 +15,7 @@ button:disabled{opacity:.5}.forte{background:#2f7d32;color:#fff!important}.perig
 .num{font-size:34px;font-weight:750;min-width:56px;text-align:center;font-variant-numeric:tabular-nums}.sub{color:#55634f;font-size:15px}
 .qtd{font-size:24px;font-weight:750}.novo{background:#e3f4dd}
 input{font:18px system-ui;width:100%;padding:13px 14px;border-radius:12px;border:2px solid #d3dccb;margin:10px 0;background:#fff;color:inherit}
+.modos{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:10px 0}.modos button{padding:0 6px;font-size:15px}.modos button[aria-pressed=true]{background:#2f7d32;color:#fff}.par{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 textarea{font:17px/1.45 system-ui;width:100%;min-height:150px;padding:13px 14px;border-radius:12px;border:2px solid #d3dccb;margin:10px 0;background:#fff;color:inherit;resize:vertical}textarea:focus-visible{outline:3px solid #2f7d32}
 #dock{position:fixed;inset:auto 0 0;background:#fff;box-shadow:0 -2px 14px #1d2a1a14;padding:6px 6px max(8px,env(safe-area-inset-bottom));z-index:5}#dock div{display:flex;max-width:560px;margin:auto}
 #dock button{flex:1;min-width:0;flex-direction:column;gap:2px;background:none;font:600 12px system-ui;color:#55634f;padding:6px 0;min-height:54px;border-radius:14px}#dock button[aria-current]{background:#e3f4dd;color:#1f5c22}#dock svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -38,7 +39,7 @@ textarea{font:17px/1.45 system-ui;width:100%;min-height:150px;padding:13px 14px;
  <div id="aba-conversas" hidden></div>
  <div id="aba-numeros" hidden></div>
  <div id="aba-agente" hidden>
-  <section class="bloco"><strong>O que ele sabe</strong><p class="sub">Escreve do teu jeito, uma coisa por linha. Ele usa na próxima resposta.</p><label class="sub" for="treino" hidden>Treinamento</label><textarea id="treino" maxlength="2000" placeholder="Ex.: A tortinha dura 2 dias na geladeira.&#10;Não faço entrega depois das 21h."></textarea><label class="sub" for="preco">Preço de cada uma (R$)</label><input id="preco" inputmode="numeric"><button id="salvartreino" class="forte" style="width:100%">Salvar</button></section>
+  <section class="bloco"><strong>O que ele sabe</strong><p class="sub">Escreve do teu jeito, uma coisa por linha. Ele usa na próxima resposta.</p><label class="sub" for="treino" hidden>Treinamento</label><textarea id="treino" maxlength="2000" placeholder="Ex.: A tortinha dura 2 dias na geladeira.&#10;Não faço entrega depois das 21h."></textarea><label class="sub" for="preco">Preço de cada uma (R$)</label><input id="preco" inputmode="numeric"><label class="sub" for="pix">Chave Pix que ele manda quando pedirem</label><input id="pix" autocomplete="off"><label class="sub" for="pixnome">Nome que aparece no Pix</label><input id="pixnome" autocomplete="off"><div class="par"><div><label class="sub" for="tmin">Desconto a partir de (potes)</label><input id="tmin" inputmode="numeric"></div><div><label class="sub" for="tdesc">Desconto em troca de divulgação (R$)</label><input id="tdesc" inputmode="numeric"></div></div><button id="salvartreino" class="forte" style="width:100%">Salvar</button></section>
   <section class="bloco"><strong>Testar</strong><p class="sub">Só mostra a resposta aqui. Não manda pra ninguém.</p><label for="pergunta" class="sub" hidden>Pergunta de cliente</label><input id="pergunta" placeholder="Ex.: dura quantos dias?"><button id="simular" style="width:100%">Ver resposta</button><div id="resposta" role="status"></div></section>
   <section class="bloco"><strong>Ele não soube responder</strong><div id="duvidas"></div></section>
  </div>
@@ -78,6 +79,7 @@ function desenhar(){const d=dados,c=d.config;$('entrar').hidden=true;$('app').hi
   const ate=new Date(Date.parse(p.criado_em)+p.prazo_min*6e4).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
   s.append(el('p','',`${p.nome||'Cliente'} · entregar até ${ate}`));
   s.append(el('p','sub',[p.endereco||(p.lat!=null?'Localização no mapa':''),p.pagamento||'Pagamento: perguntar'].filter(Boolean).join(' · ')));
+  if(p.troca)s.append(el('p','comp','Ganhou desconto: cobra o post marcando a gente.'));
   if(p.comprovante)s.append(el('p','comp','Comprovante: '+p.comprovante+'. Confere no banco.'));
   const a=el('div','acoes'),m=el('a','bt'+(p.status==='saiu'?' forte':''),'Abrir mapa');m.href=p.mapa;m.target='_blank';m.rel='noopener';a.append(m);
   if(/^\d+$/.test(p.conversa)){const w=el('a','bt','Conversa');w.href='https://wa.me/'+p.conversa;w.target='_blank';w.rel='noopener';a.append(w)}
@@ -98,10 +100,13 @@ async function abrirAba(quieto){if(!['conversas','numeros','agente'].includes(ab
  try{const d=await api(null,k);if(aba!==k)return;k==='conversas'?verConversas(d.conversas):k==='numeros'?verNumeros(d):verAgente(d)}catch(e){if(!quieto&&k!=='agente')box.replaceChildren(el('p','bloco sub',e.rede?'Essa parte precisa de internet.':e.message))}}
 const calado=c=>c.calado_ate&&Date.parse(c.calado_ate)>Date.now(),nome=c=>c.nome||(/^\d+$/.test(c.id)?'+'+c.id:'Cliente');
 function verConversas(l){const box=$('aba-conversas'),a=aberta&&l.find(c=>c.id===aberta);if(a)return verUma(a);box.replaceChildren(el('h2','','Conversas'));if(!l.length)box.append(el('p','bloco sub','Quem chamar pelo anúncio aparece aqui. Conversa pessoal nunca entra.'));
- for(const c of l){const b=el('button','conv'),t=el('b','',nome(c));t.append(el('small','sub',quando(c.atualizado_em)));const u=c.falas[c.falas.length-1]||{texto:''};b.append(t,el('span','p',(u.de==='cliente'?'':'Você: ')+u.texto));const q=calado(c);b.append(el('span','tag'+(q?' q':''),q?'Contigo':'Assistente atendendo'));b.onclick=()=>{aberta=c.id;verUma(c);scrollTo(0,document.body.scrollHeight)};box.append(b)}}
-function verUma(c){const box=$('aba-conversas'),v=el('button','','Voltar');v.onclick=()=>{aberta=null;abrirAba()};box.replaceChildren(v,el('h2','',nome(c)));
+ const n=el('section','bloco'),inp=el('input'),bt=el('button','','Deixar o assistente responder');n.append(el('strong','','Escolher uma pessoa'),el('p','sub','Quem já falava contigo ele não responde. Pra liberar alguém, põe o número.'));inp.placeholder='74 98888-7777';inp.inputMode='tel';inp.setAttribute('aria-label','Número da pessoa');bt.style.width='100%';bt.onclick=async()=>{const r=await agir({acao:'modo',id:inp.value,modo:'auto'});if(r)abrirAba(true)};n.append(inp,bt);
+ for(const c of l){const b=el('button','conv'),t=el('b','',nome(c));t.append(el('small','sub',quando(c.atualizado_em)));const u=c.falas[c.falas.length-1]||{texto:''};b.append(t,el('span','p',(u.de==='cliente'?'':'Você: ')+u.texto));const q=calado(c)||c.modo!=='auto';b.append(el('span','tag'+(q?' q':''),c.modo==='off'?'Ignorada':c.modo==='sugerir'?(c.sugestao?'Contigo · sugestão pronta':'Contigo'):q?'Contigo':'Assistente atendendo'));b.onclick=()=>{aberta=c.id;verUma(c);scrollTo(0,document.body.scrollHeight)};box.append(b)}box.append(n)}
+function verUma(c){const box=$('aba-conversas'),v=el('button','','Voltar');v.onclick=()=>{aberta=null;abrirAba()};const ms=el('div','modos');for(const [k,t] of [['auto','Responde'],['sugerir','Só sugere'],['off','Ignora']]){const b=el('button','',t);b.setAttribute('aria-pressed',c.modo===k);b.onclick=async()=>{await agir({acao:'modo',id:c.id,modo:k});abrirAba(true)};ms.append(b)}
+ box.replaceChildren(v,el('h2','',nome(c)),ms);
  for(const f of c.falas){const b=el('div','b'+(f.de==='jarvis'?' eu':f.de==='dono'?' dono':''),f.texto);b.append(el('small','',({cliente:'',jarvis:'Assistente · ',dono:'Você · '})[f.de]+quando(f.em)));box.append(b)}
- const a=el('div','acoes'),q=calado(c),t=el('button',q?'forte':'',q?'Devolver pro assistente':'Assumir conversa');t.onclick=async()=>{await agir({acao:'assumir',id:c.id,valor:!q});abrirAba(true)};a.append(t);
+ if(c.sugestao){const s=el('section','bloco novo'),x=el('textarea');x.value=c.sugestao;x.style.minHeight='90px';x.id='sug';x.setAttribute('aria-label','Sugestão de resposta');const e=el('button','forte','Enviar');e.style.width='100%';e.onclick=async()=>{e.disabled=true;const r=await agir({acao:'enviar',id:c.id,texto:x.value});if(r){x.blur();abrirAba(true)}else e.disabled=false};s.append(el('strong','','Sugestão do assistente'),x,e);box.append(s)}
+ const a=el('div','acoes'),q=calado(c),t=el('button',q?'forte':'',q?'Devolver pro assistente':'Assumir conversa');t.onclick=async()=>{await agir({acao:'assumir',id:c.id,valor:!q});abrirAba(true)};if(c.modo==='auto')a.append(t);
  if(/^\d+$/.test(c.id)){const w=el('a','bt','Abrir no zap');w.href='https://wa.me/'+c.id;w.target='_blank';w.rel='noopener';a.append(w)}else t.className+=' larga';box.append(a)}
 function verNumeros(d){const box=$('aba-numeros'),g=el('div','grade');box.replaceChildren(el('h2','','Últimos 7 dias'));
  const pct=d.clientes?Math.min(100,Math.round(d.compraram/d.clientes*100)):0;
@@ -110,10 +115,10 @@ function verNumeros(d){const box=$('aba-numeros'),g=el('div','grade');box.replac
  for(const x of d.dias){const c=el('div'),i=el('i',x.potes?'':'z');i.style.height=x.potes/m*75+'%';c.append(x.potes||'',i,x.dia.slice(8)+'/'+x.dia.slice(5,7));bs.append(c)}s.append(bs);
  box.append(g,s,el('p','sub','Conta só o que fechou pelo assistente'+(d.cancelados?`. Cancelados: ${d.cancelados}.`:'.')))}
 let mexeu=false;
-function verAgente(d){if(!mexeu){$('treino').value=d.treino;$('preco').value=d.preco}const q=$('duvidas');q.replaceChildren();if(!d.duvidas.length)q.append(el('p','sub','Nada por enquanto. O que ele não souber aparece aqui pra tu ensinar.'));
+function verAgente(d){if(!mexeu){$('treino').value=d.treino;$('preco').value=d.preco;$('pix').value=d.pix;$('pixnome').value=d.pixNome;$('tmin').value=d.troca.min||'';$('tdesc').value=d.troca.desconto||''}const q=$('duvidas');q.replaceChildren();if(!d.duvidas.length)q.append(el('p','sub','Nada por enquanto. O que ele não souber aparece aqui pra tu ensinar.'));
  for(const t of d.duvidas){const l=el('div','linha');l.style.marginTop='10px';l.append(el('span','',t));const b=el('button','','Ensinar');b.onclick=()=>{mexeu=true;$('treino').value=($('treino').value.trim()+'\nSe perguntarem "'+t.slice(0,100)+'": ').trimStart();$('treino').focus()};l.append(b);q.append(l)}}
-$('treino').oninput=$('preco').oninput=()=>{mexeu=true;$('salvartreino').textContent='Salvar'};
-$('salvartreino').onclick=async()=>{const r=await agir({acao:'treino',treino:$('treino').value,preco:$('preco').value.replace(',','.')});if(r){mexeu=false;$('salvartreino').textContent='Salvo'}};
+$('treino').oninput=$('preco').oninput=$('pix').oninput=$('pixnome').oninput=$('tmin').oninput=$('tdesc').oninput=()=>{mexeu=true;$('salvartreino').textContent='Salvar'};
+$('salvartreino').onclick=async()=>{const r=await agir({acao:'treino',treino:$('treino').value,preco:$('preco').value.replace(',','.'),pix:$('pix').value,pixNome:$('pixnome').value,trocaMin:$('tmin').value,trocaDesconto:$('tdesc').value});if(r){mexeu=false;$('salvartreino').textContent='Salvo'}};
 $('simular').onclick=async()=>{const b=$('simular');b.disabled=true;b.textContent='Pensando…';const r=await agir({acao:'simular',texto:$('pergunta').value});b.disabled=false;b.textContent='Ver resposta';if(r)$('resposta').replaceChildren(el('div','b eu',r.resposta))};
 irPara('hoje');
 $('ligar').onclick=()=>agir({acao:'ligado',valor:!dados.config.ligado});
@@ -130,6 +135,6 @@ addEventListener('appinstalled',()=>{$('instalar').hidden=true});$('btinstalar')
 addEventListener('online',carregar);
 // Abre na hora com o que está salvo; o servidor pode demorar um minuto para acordar.
 if(tk&&le('tort_dados',null)){dados=aplica(le('tort_dados'),le('tort_fila',[]));desenhar()}
-carregar();setInterval(()=>{if(document.visibilityState==='visible'&&!$('app').hidden){carregar();if(aba==='conversas'||aba==='numeros')abrirAba(true)}},15000);
+carregar();setInterval(()=>{if(document.visibilityState==='visible'&&!$('app').hidden){carregar();if((aba==='conversas'&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName))||aba==='numeros')abrirAba(true)}},15000);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&!$('app').hidden)carregar()});
 </script></body></html>

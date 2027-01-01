@@ -1,5 +1,5 @@
 // App da tortinha: abre na hora e sem internet. Nunca guarda respostas da API aqui.
-const CACHE = 'tortinha-v3';
+const CACHE = 'tortinha-v4';
 const CASCA = ['/tortinha/', '/tortinha/manifest.webmanifest', '/tortinha/icone-192.png', '/tortinha/icone-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(CASCA)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('tortinha-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));

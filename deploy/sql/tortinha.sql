@@ -16,3 +16,11 @@ alter table public.tortinha_conversas enable row level security;
 alter table public.tortinha_pedidos enable row level security;
 alter table public.tortinha_conversas add column if not exists comprovante text not null default '';
 alter table public.tortinha_pedidos add column if not exists comprovante text not null default '';
+alter table public.tortinha_conversas add column if not exists modo text not null default 'auto' check (modo in ('auto','sugerir','off'));
+alter table public.tortinha_conversas add column if not exists fixo boolean not null default false;
+alter table public.tortinha_conversas add column if not exists sugestao text not null default '';
+alter table public.tortinha_conversas add column if not exists troca boolean not null default false;
+alter table public.tortinha_pedidos add column if not exists troca boolean not null default false;
+-- Só o identificador de quem já falava com o dono, sem texto nenhum.
+create table if not exists public.tortinha_conhecidos (id text primary key, criado_em timestamptz not null default now());
+alter table public.tortinha_conhecidos enable row level security;

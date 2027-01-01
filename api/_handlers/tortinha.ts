@@ -1,5 +1,5 @@
 // Painel do Jarvis da Tortinha (rota protegida pelo login do painel).
-import { assumir, simular, numeros, loja, ajustar, mudarPedido, marcarVisto, mapa, prazo, appUrl, INSTANCIA } from '../lib/tortinha';
+import { definirModo, enviarComoDono, assumir, simular, numeros, loja, ajustar, mudarPedido, marcarVisto, mapa, prazo, appUrl, INSTANCIA } from '../lib/tortinha';
 import { getEvolutionCfg, getEvolutionState } from '../lib/evolution';
 import { pushOwner, CANAL_TORTINHA } from '../lib/alert';
 import { mesmoChip, CHIP_TORTINHA } from '../lib/chips';
@@ -41,7 +41,7 @@ export default async function handler(req: any, res: any) {
         const cs = await loja.conversasRecentes(new Date(Date.now() - 30 * 86400_000).toISOString(), 300);
         const duvidas = [...new Set(cs.flatMap(c => c.falas.filter(f => f.duvida).map(f => f.texto)))].slice(0, 20);
         const cfg = await loja.config();
-        return res.status(200).json({ treino: cfg.treino || '', preco: cfg.preco, duvidas });
+        return res.status(200).json({ treino: cfg.treino || '', preco: cfg.preco, pix: cfg.pix || '', pixNome: cfg.pixNome || '', troca: cfg.troca || { min: 0, desconto: 0 }, duvidas });
       }
       const hoje = new Date(Date.now() - 18 * 3600_000).toISOString();
       const [config, recentes, abertos, zap] = await Promise.all([loja.config(), loja.pedidosDesde(hoje), loja.pedidosAbertos(), getEvolutionState(INSTANCIA)]);
@@ -65,12 +65,26 @@ export default async function handler(req: any, res: any) {
       case 'treino': {
         const preco = Number(b.preco);
         if (!(preco >= 1 && preco <= 500)) return res.status(400).json({ error: 'Preço inválido.' });
-        await ajustar({ treino: String(b.treino || '').slice(0, 2000), preco });
+        const min = Math.floor(Number(b.trocaMin) || 0), desconto = Math.floor(Number(b.trocaDesconto) || 0);
+        if (min > 0 && desconto >= min * preco) return res.status(400).json({ error: 'O desconto tá maior que o pedido.' });
+        await ajustar({ treino: String(b.treino || '').slice(0, 2000), preco, pix: String(b.pix || '').trim().slice(0, 80), pixNome: String(b.pixNome || '').trim().slice(0, 60), troca: min > 0 && desconto > 0 ? { min, desconto } : null });
         return res.status(200).json({ ok: true });
       }
       case 'simular': {
         const t = String(b.texto || '').trim();
         return t ? res.status(200).json({ resposta: await simular(t) }) : res.status(400).json({ error: 'Escreve uma pergunta.' });
+      }
+      case 'modo': {
+        const bruto = String(b.id || ''), id = bruto.endsWith('@lid') ? bruto : bruto.replace(/\D/g, '').replace(/^(?=\d{10,11}$)/, '55');
+        if (!id.endsWith('@lid') && !/^55\d{10,11}$/.test(id)) return res.status(400).json({ error: 'Número inválido. Usa DDD + número.' });
+        if (!['auto', 'sugerir', 'off'].includes(b.modo)) return res.status(400).json({ error: 'Opção inválida.' });
+        await definirModo(id, b.modo);
+        return res.status(200).json({ ok: true });
+      }
+      case 'enviar': {
+        const t = String(b.texto || '').trim().slice(0, 1000);
+        if (!t) return res.status(400).json({ error: 'A mensagem tá vazia.' });
+        return (await enviarComoDono(String(b.id || ''), t)) ? res.status(200).json({ ok: true }) : res.status(404).json({ error: 'Conversa não encontrada.' });
       }
       case 'assumir': {
         const c = await assumir(String(b.id || ''), b.valor === true);

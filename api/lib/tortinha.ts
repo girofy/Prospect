@@ -11,7 +11,9 @@ import { pushOwner, CANAL_TORTINHA } from './alert';
 
 export const INSTANCIA = (process.env.TORTINHA_INSTANCE || 'tortinha').trim();
 
-export interface Config { ligado: boolean; estoque: number; preco: number; pix: string; treino?: string; }
+export interface Config { ligado: boolean; estoque: number; preco: number; pix: string; pixNome?: string; treino?: string; troca?: { min: number; desconto: number } | null; }
+// auto: responde sozinho. sugerir: só escreve a sugestão para o dono. off: nem olha.
+export type Modo = 'auto' | 'sugerir' | 'off';
 export interface Fala { de: 'cliente' | 'jarvis' | 'dono'; texto: string; em: string; duvida?: boolean; }
 export interface Conversa {
   id: string; // telefone, ou o identificador @lid quando o WhatsApp esconde o número
@@ -23,18 +25,26 @@ export interface Conversa {
   lng: number | null;
   pagamento: string;
   comprovante: string; // o que a IA leu no comprovante. É só leitura: quem confirma o Pix é o dono, no banco
+  modo: Modo;
+  fixo?: boolean; // o dono escolheu o modo na mão
+  sugestao: string;
+  troca: boolean; // aceitou divulgar em troca do desconto
   calado_ate: string | null; // o dono entrou na conversa
   atualizado_em: string;
 }
 export type StatusPedido = 'confirmado' | 'saiu' | 'entregue' | 'cancelado';
 export interface Pedido {
   id: string; conversa: string; nome: string; qtd: number; total: number;
-  endereco: string; lat: number | null; lng: number | null; pagamento: string; comprovante: string;
+  endereco: string; lat: number | null; lng: number | null; pagamento: string; comprovante: string; troca: boolean;
   status: StatusPedido; prazo_min: number; visto: boolean;
   criado_em: string; saiu_em: string | null;
 }
 
-const PADRAO: Config = { ligado: false, estoque: 0, preco: 10, pix: '' };
+const PADRAO: Config = { ligado: false, estoque: 0, preco: 10, pix: '', troca: { min: 6, desconto: 10 } };
+export function novaConversa(id: string, nome: string, modo: Modo, em: string): Conversa {
+  return { id, nome, falas: [], qtd: 0, endereco: '', lat: null, lng: null, pagamento: '', comprovante: '', modo, fixo: false, sugestao: '', troca: false, calado_ate: null, atualizado_em: em };
+}
+export const totalDe = (qtd: number, cfg: Config, troca: boolean) => qtd * cfg.preco - (troca && cfg.troca && qtd >= cfg.troca.min ? cfg.troca.desconto : 0);
 
 function ok<T>(r: { data: T; error: any }, onde: string): T {
   if (r.error) throw new Error(`[Tortinha] ${onde}: ${r.error.message || r.error}`);
@@ -70,6 +80,13 @@ export const loja = {
   },
   async gravarPedido(p: Pedido): Promise<void> {
     ok(await supabase().from('tortinha_pedidos').upsert(p, { onConflict: 'id' }), 'gravarPedido');
+  },
+  // Quem já falava com o dono antes (só o identificador, nenhum texto).
+  async conhecido(ids: string[]): Promise<boolean> {
+    return !!(ok(await supabase().from('tortinha_conhecidos').select('id').in('id', ids).limit(1), 'conhecido') as any[])?.length;
+  },
+  async marcarConhecido(ids: string[]): Promise<void> {
+    ok(await supabase().from('tortinha_conhecidos').upsert(ids.map(id => ({ id })), { onConflict: 'id', ignoreDuplicates: true }), 'marcarConhecido');
   },
   // true só na primeira vez que a mensagem aparece.
   async primeiraVez(msgId: string): Promise<boolean> {
@@ -107,7 +124,7 @@ const resumoComprovante = (f: Foto) => [f.valor ? `R$ ${f.valor.toFixed(2).repla
 // Saídas para o mundo (também trocáveis nos testes).
 export const mundo = {
   enviar: (id: string, texto: string, digitando: number) => sendEvolutionText(id, texto, digitando, INSTANCIA),
-  avisar: (titulo: string, texto: string) => pushOwner(titulo, texto, true, { max: true, clique: linkPainel(), canal: CANAL_TORTINHA }),
+  avisar: (titulo: string, texto: string, alto = true) => pushOwner(titulo, texto, true, { max: alto, clique: linkPainel(), canal: CANAL_TORTINHA }),
   ia: (prompt: string) => completarTexto(prompt),
   ouvir: async (key: any, message: any) => {
     const m = await fetchEvolutionMedia(key, message, INSTANCIA);
@@ -118,8 +135,11 @@ export const mundo = {
     if (!m || m.data.length > 11_000_000 || !/^(image\/|application\/pdf)/.test(m.mimeType)) return null;
     return lerMidia(PROMPT_FOTO, m);
   },
-  // Gente não responde na hora: 30 a 50 s depois da última mensagem do cliente.
-  esperaMs: () => 30_000 + Math.random() * 20_000,
+  // Gente não tem tempo fixo: quase sempre rápido, às vezes demora. Mensagem longa leva mais para ler.
+  esperaMs: (texto = '', primeira = false): number => {
+    const entre = (a: number, b: number) => (a + Math.random() * (b - a)) * 1000;
+    return (primeira ? entre(9, 24) : entre(3, 14)) + Math.min(8000, texto.length * 50) + (Math.random() < 0.15 ? entre(8, 22) : 0);
+  },
   agora: () => Date.now(),
 };
 
@@ -145,6 +165,9 @@ export function veioDoAnuncio(message: any, texto: string): boolean {
   return partes.some(p => {
     const c = p?.contextInfo;
     if (!c) return false;
+    // Empresa em cujo anúncio o DONO clicou também responde com marca de anúncio: só vale se for o da tortinha.
+    const ad = c.externalAdReply;
+    if (ad && !/tortinha|abacate/i.test([ad.title, ad.body, ad.greetingMessageBody].join(' '))) return false;
     return !!(c.externalAdReply?.ctwaClid || c.externalAdReply?.sourceType === 'ad' || c.ctwaSignals || c.conversionSource === 'FB_Ads'
       || /^ctwa/i.test(String(c.entryPointConversionSource || '')));
   });
@@ -179,6 +202,17 @@ export function mapa(p: { lat: number | null; lng: number | null; endereco: stri
 const textosEnviados = new Map<string, number>(); // eco do próprio Jarvis não é o dono digitando
 const marca = (id: string, t: string) => `${id}|${t.replace(/\s+/g, ' ').trim()}`;
 
+const avisado = new Map<string, number>(); // o WhatsApp não toca com duas contas no celular: quem toca é o ntfy
+// 5574988126578 e 557488126578 são a mesma pessoa.
+export const semNove = (id: string) => id.replace(/^(55\d{2})9(\d{8})$/, '$1$2');
+const lembrados = new Set<string>();
+async function lembrar(ids: string[]): Promise<void> {
+  const novos = ids.filter(i => !lembrados.has(i));
+  if (!novos.length) return;
+  await loja.marcarConhecido(novos);
+  for (const i of novos) lembrados.add(i);
+}
+
 export async function receber(d: any): Promise<void> {
   const key = d?.key;
   const jid = String(key?.remoteJid || '');
@@ -188,28 +222,33 @@ export async function receber(d: any): Promise<void> {
   const m = d.message?.ephemeralMessage?.message || d.message || {};
   let texto = textoDe(m);
 
-  const conhecida = await loja.conversa(id);
+  const ids = [...new Set([id, ...[jid, String(key.remoteJidAlt || '')].filter(Boolean).map(j => (j.endsWith('@lid') ? j : j.split('@')[0].split(':')[0]))])];
+  const conhecida = (await loja.conversa(id)) || (semNove(id) !== id ? await loja.conversa(semNove(id)) : null);
 
   if (key.fromMe) {
-    if (!conhecida) return; // conversa pessoal: nem olha
+    if (!conhecida) return lembrar(ids); // conversa pessoal: só sabe que já se falam
     const k = marca(id, texto);
     if (textosEnviados.has(k)) { textosEnviados.delete(k); return; }
     if (!(await loja.primeiraVez(key.id))) return;
     // O dono entrou na conversa: o Jarvis se cala por 30 min para os dois não falarem juntos.
     conhecida.falas = [...conhecida.falas, { de: 'dono' as const, texto: texto || '[mídia]', em: new Date(mundo.agora()).toISOString() }].slice(-40);
+    conhecida.sugestao = '';
     conhecida.calado_ate = new Date(mundo.agora() + 30 * 60_000).toISOString();
     conhecida.atualizado_em = new Date(mundo.agora()).toISOString();
     await loja.gravarConversa(conhecida);
     return;
   }
 
-  // Atendimento já acabou há mais de 24 h: a pessoa só volta a ser atendida se vier do anúncio de novo.
-  const viva = !!conhecida && mundo.agora() - Date.parse(conhecida.atualizado_em) < 24 * 3600_000;
-  if (!viva && !veioDoAnuncio(m, texto)) return;
+  if (conhecida?.modo === 'off') return;
+  if (!conhecida && !veioDoAnuncio({ ...m, _topo: { contextInfo: d.contextInfo } }, texto)) return lembrar(ids);
   if (!(await loja.primeiraVez(key.id))) return;
 
   const em = new Date(mundo.agora()).toISOString();
-  const c: Conversa = conhecida || { id, nome: String(d.pushName || '').slice(0, 60), falas: [], qtd: 0, endereco: '', lat: null, lng: null, pagamento: '', comprovante: '', calado_ate: null, atualizado_em: em };
+  // Quem já tinha conversa com o dono nunca recebe resposta automática: só vira sugestão, a não ser que ele escolha.
+  const c: Conversa = conhecida || novaConversa(id, String(d.pushName || '').slice(0, 60), (await loja.conhecido(ids)) ? 'sugerir' : 'auto', em);
+  if (!c.nome) c.nome = String(d.pushName || '').slice(0, 60);
+  // Cliente que volta outro dia começa um pedido novo.
+  if (conhecida && mundo.agora() - Date.parse(conhecida.atualizado_em) > 12 * 3600_000) { c.qtd = 0; c.troca = false; c.comprovante = ''; }
 
   const doc = m.documentMessage || m.documentWithCaptionMessage?.message?.documentMessage;
   const ehFoto = !!m.imageMessage || (!!doc && /^(image\/|application\/pdf)/.test(String(doc.mimetype || '')));
@@ -244,11 +283,15 @@ export async function receber(d: any): Promise<void> {
   c.atualizado_em = em;
   await loja.gravarConversa(c);
   if (c.falas.filter(f => f.de === 'cliente').length === 1) {
-    await mundo.avisar('Cliente novo no zap', 'Chegou gente do anúncio. O Jarvis está atendendo.').catch(() => {});
+    await mundo.avisar(c.modo === 'auto' ? 'Cliente novo no zap' : 'Conhecido teu chamou', c.modo === 'auto' ? 'Chegou gente do anúncio. O assistente está atendendo.' : 'O assistente não responde, só prepara a sugestão. Toca aqui.').catch(() => {});
+    avisado.set(c.id, mundo.agora());
+  } else if (mundo.agora() - (avisado.get(c.id) || 0) > 45_000) {
+    avisado.set(c.id, mundo.agora());
+    await mundo.avisar('Cliente da tortinha respondeu', c.modo === 'auto' ? 'O assistente está cuidando.' : 'Esse é contigo. Toca aqui para ver a sugestão.', false).catch(() => {});
   }
   // Comprovante não tem resposta: só o aviso ao dono. Se já havia pergunta esperando, o tempo dela continua correndo.
   if (texto.startsWith(COMPROVANTE)) return;
-  agendar(id);
+  agendar(c.id, mundo.esperaMs(texto, !c.falas.some(f => f.de === 'jarvis')));
 }
 
 // Comprovante pode ser falso ou antigo: fica anotado no pedido e o dono confere no banco.
@@ -257,7 +300,7 @@ async function guardarComprovante(c: Conversa, f: Foto): Promise<void> {
   const mes = new Date(mundo.agora() - 30 * 86400_000).toISOString();
   const antigos = f.codigo.length >= 10 ? await loja.pedidosDesde(mes) : [];
   const repetido = antigos.some(p => p.conversa !== c.id && p.comprovante.includes(`ID ${f.codigo}`));
-  const alvo = (await loja.pedidosAbertos()).find(x => x.conversa === c.id)?.total || c.qtd * (await loja.config()).preco;
+  const alvo = (await loja.pedidosAbertos()).find(x => x.conversa === c.id)?.total || totalDe(c.qtd, await loja.config(), c.troca);
   const naoBate = f.valor > 0 && alvo > 0 && f.valor < Number(alvo);
   const resumo = `${repetido ? 'ATENÇÃO, JÁ USADO em outro pedido. ' : ''}${naoBate ? `ATENÇÃO, menor que os R$ ${alvo}. ` : ''}${resumoComprovante(f)}`;
   const noPedido = await emFila(async () => {
@@ -283,7 +326,7 @@ function agendar(id: string, ms = mundo.esperaMs()) {
 }
 
 // --- IA ---------------------------------------------------------------------------
-export interface Leitura { resposta: string; qtd: number; endereco: string; pagamento: string; fechar: boolean; cancelar: boolean; chamar_dono: boolean; }
+export interface Leitura { resposta: string; qtd: number; endereco: string; pagamento: string; fechar: boolean; cancelar: boolean; chamar_dono: boolean; mandar_pix?: boolean; troca?: boolean; }
 
 export function lerJson(bruto: string): Leitura | null {
   const j = bruto.match(/\{[\s\S]*\}/);
@@ -294,25 +337,27 @@ export function lerJson(bruto: string): Leitura | null {
     return {
       resposta: String(o.resposta || '').trim(),
       qtd: Number.isFinite(q) && q > 0 && q < 100 ? q : 0,
-      endereco: String(o.endereco || '').trim().slice(0, 200),
+      endereco: /^(n[aã]o|sei l[aá]|nenhum|null|\?)/i.test(String(o.endereco || '').trim()) ? '' : String(o.endereco || '').trim().slice(0, 200),
       pagamento: /pix/i.test(String(o.pagamento)) ? 'Pix' : /dinheiro/i.test(String(o.pagamento)) ? 'Dinheiro' : '',
-      fechar: o.fechar === true, cancelar: o.cancelar === true, chamar_dono: o.chamar_dono === true,
+      fechar: o.fechar === true, cancelar: o.cancelar === true, chamar_dono: o.chamar_dono === true, mandar_pix: o.mandar_pix === true, troca: o.troca === true,
     };
   } catch { return null; }
 }
 
 // A IA escreve; o código confere. Preço, prazo ou link que não batem não saem.
-export function problema(r: string, preco: number, min: number): string | null {
+export function problema(r: string, preco: number, min: number, troca: Config['troca'] = null): string | null {
   if (!r) return 'vazia';
   if (r.split(/\s+/).length > 45) return 'longa demais';
   if (/https?:|www\.|[{}\[\]]/i.test(r)) return 'tem link ou código';
   for (const x of r.matchAll(/R\$\s*(\d+(?:[.,]\d{1,2})?)/gi)) {
     const v = Number(x[1].replace(',', '.'));
-    if (v <= 0 || v % preco !== 0) return `preço errado (cada uma é R$ ${preco})`;
+    const comTroca = !!troca && v + troca.desconto >= troca.min * preco && (v + troca.desconto) % preco === 0;
+    if (v <= 0 || (v % preco !== 0 && !comTroca)) return `preço errado (cada uma é R$ ${preco})`;
   }
   for (const x of r.matchAll(/(\d+)\s*(?:min\b|minuto)/gi)) if (Number(x[1]) !== min) return `prazo errado (agora é ${min} minutos)`;
   if (/(pix|pagamento|dinheiro)[^.!?]{0,25}(caiu|confirmad|aprovad|entrou|recebid)|(caiu|confirmei|recebi|recebemos)[^.!?]{0,15}(pix|pagamento|dinheiro)/i.test(r) && !/comprovante/i.test(r)) return 'confirmou pagamento, e só o dono confirma';
-  if (/desconto|promo[cç][aã]o|brinde/i.test(r)) return 'prometeu o que não existe';
+  if (/\S+@\S+\.\S+|\d[\d.\/-]{8,}/.test(r)) return 'não escreva chave Pix nem número: marque mandar_pix que o sistema manda';
+  if (/promo[cç][aã]o|brinde/i.test(r) || (!troca && /desconto/i.test(r))) return 'prometeu o que não existe';
   return null;
 }
 
@@ -329,7 +374,8 @@ FATOS (só existe isto; não invente mais nada)
 - Tortinha de abacate geladinha no pote: R$ ${cfg.preco} cada. É o único produto.
 - Entrega grátis em Sobradinho. Prazo AGORA: uns ${min} minutos. Não prometa outro.
 - Potes disponíveis: ${cfg.estoque}. Não venda mais que isso.
-- Pagamento na entrega, no Pix ou em dinheiro.
+- Pagamento na entrega, no Pix ou em dinheiro. Se ela quiser pagar o Pix agora ou pedir a chave, marque mandar_pix: o sistema manda a chave sozinho. Nunca escreva a chave.
+${cfg.troca ? `- PECHINCHA: o preço não baixa de graça. Só se ela pedir desconto E levar ${cfg.troca.min} ou mais, ofereça R$ ${cfg.troca.desconto} a menos em troca de postar no Instagram ou status marcando nosso número (${cfg.troca.min} saem por R$ ${cfg.troca.min * cfg.preco - cfg.troca.desconto}). Marque troca só quando ela ACEITAR divulgar. Levando menos, mantenha o preço e sugira a quantidade que cabe no dinheiro dela (com R$ ${cfg.preco * 5} dá pra 5).` : '- PECHINCHA: o preço não baixa. Sugira a quantidade que cabe no dinheiro dela.'}
 - Leva abacate, leite condensado, creme de leite, bolacha, manteiga e limão. Ou seja: TEM leite e trigo. Com alergia ou intolerância a isso, diga claro que tem e que é melhor não comer.
 - Comprovante de Pix: não comente nem agradeça, responda só o resto da conversa. Se a pessoa PERGUNTAR se o Pix chegou, diga que vai confirmar e marque chamar_dono. NUNCA diga que o pagamento caiu.
 - Diabetes e outras dúvidas de saúde, retirada no local, pedido para outro dia ou outra cidade, e o que não estiver aqui: você não sabe, a não ser que o dono tenha ensinado abaixo. Diga que vai confirmar e marque chamar_dono.
@@ -338,7 +384,9 @@ ${cfg.treino?.trim() ? `
 
 COMO FALAR
 - Igual gente no zap: curtinho (até 20 palavras), simpático, simples, do jeito baiano sem exagero. No máximo um emoji. Uma pergunta por vez. Sem lista e sem textão.
-- Responda primeiro o que a pessoa perguntou e depois puxe o próximo passo.
+- Responda primeiro o que a pessoa perguntou e depois puxe o próximo passo. Releia: a resposta tem que fazer sentido com a ÚLTIMA mensagem dela.
+- Varie o começo. Não comece toda mensagem com "Beleza", "Show" ou o nome dela.
+- Exemplos do jeito certo: "Oi! É R$ ${cfg.preco} cada, geladinha. Quantas tu quer?" / ${cfg.troca ? `"Com ${cfg.preco * 5} tu leva 5. Ou ${cfg.troca.min} por ${cfg.troca.min * cfg.preco - cfg.troca.desconto}, se postar marcando a gente. Qual fica melhor?"` : `"Com ${cfg.preco * 5} tu leva 5, fecha?"`} / "Sem problema, me diz a rua e um ponto de referência."
 - O caminho: quantas vai querer, depois a localização pelo WhatsApp (clipe > Localização) e o número da casa. Se ela não souber mandar, aceite rua, quadra, número e ponto de referência.
 - Número solto depois da localização é o número da casa, não a quantidade.
 - Não repita pergunta já respondida. Se a pessoa não quiser, agradeça e não insista.
@@ -353,9 +401,9 @@ CONVERSA
 ${c.falas.slice(-16).map(f => `${f.de === 'cliente' ? 'Cliente' : 'Você'}: ${f.texto}`).join('\n')}
 
 Responda SOMENTE um JSON:
-{"resposta":"mensagem para o cliente","qtd":0,"endereco":"","pagamento":"","fechar":false,"cancelar":false,"chamar_dono":false}
+{"resposta":"mensagem para o cliente","qtd":0,"endereco":"","pagamento":"","fechar":false,"cancelar":false,"chamar_dono":false,"mandar_pix":false,"troca":false}
 - qtd: quantas tortinhas ela quer (0 se não disse). endereco: só o que ela escreveu. pagamento: "pix", "dinheiro" ou "".
-- fechar: true quando ela quer comprar e já se sabe a quantidade e onde entregar.
+- fechar: true só quando ela JÁ ACEITOU o preço e a quantidade e já se sabe onde entregar. Se está pechinchando, em dúvida ou falando de outra coisa, é false.
 - cancelar: true só se ela desistiu de um pedido fechado.`;
 }
 
@@ -392,6 +440,7 @@ async function salvar(c: Conversa): Promise<void> {
     c.falas = [...c.falas, ...nova.falas.filter(f => !tem.has(`${f.em}|${f.de}|${f.texto}`) && f.em >= c.falas[0].em)].sort((a, b) => a.em.localeCompare(b.em)).slice(-40);
     if (nova.lat != null) { c.lat = nova.lat; c.lng = nova.lng; }
     c.calado_ate = nova.calado_ate;
+    c.modo = nova.modo; c.fixo = nova.fixo;
   }
   await loja.gravarConversa(c);
 }
@@ -405,7 +454,7 @@ export async function responder(id: string): Promise<void> {
 
 async function responderUma(id: string): Promise<void> {
   const c = await loja.conversa(id);
-  if (!c || !esperaResposta(c)) return;
+  if (!c || c.modo === 'off' || !esperaResposta(c)) return;
   const cfg = await loja.config();
   const calado = c.calado_ate && Date.parse(c.calado_ate) > mundo.agora();
   if (!cfg.ligado || calado) {
@@ -429,9 +478,10 @@ async function responderUma(id: string): Promise<void> {
     const bruto = await mundo.ia(prompt + (recusa ? `\n\nA resposta anterior foi recusada: ${recusa}. Corrija.` : '')).catch(() => null);
     if (!bruto) break;
     const lido = lerJson(bruto);
-    recusa = lido ? problema(lido.resposta, cfg.preco, min) || '' : 'não veio JSON';
+    recusa = lido ? problema(lido.resposta, cfg.preco, min, cfg.troca) || '' : 'não veio JSON';
     if (lido && !recusa) r = lido;
   }
+  if (!r && c.modo === 'sugerir') return; // sem IA não há o que sugerir; o aviso já tocou
   if (!r) r = aberto ? { ...semIa(c, cfg), resposta: 'Deixa eu confirmar aqui e já te falo!', fechar: false, chamar_dono: true } : semIa(c, cfg);
 
   // Chegou mensagem enquanto pensava: recomeça com tudo junto.
@@ -442,7 +492,15 @@ async function responderUma(id: string): Promise<void> {
     return;
   }
 
+  if (c.modo === 'sugerir') {
+    c.sugestao = r.resposta;
+    return salvar(c);
+  }
+
   if (r.qtd) c.qtd = r.qtd;
+  // Se a própria resposta já fecha no preço da troca, o pedido sai por esse preço: nunca cobrar mais do que foi dito.
+  const falouTroca = r.fechar && new RegExp(`R\\$\\s*${totalDe(c.qtd, cfg, true)}\\b`).test(r.resposta);
+  if (cfg.troca && c.qtd >= cfg.troca.min && (r.troca || falouTroca)) c.troca = true;
   if (r.endereco) c.endereco = r.endereco;
   if (r.pagamento) c.pagamento = r.pagamento;
 
@@ -477,11 +535,24 @@ async function responderUma(id: string): Promise<void> {
       await dizer(c, resta > 0 ? `Só tenho ${resta} agora! Quer que eu separe ${resta === 1 ? 'ela' : 'elas'} pra tu?` : 'Poxa, acabaram de levar as últimas! 😭 Te aviso na próxima leva?');
       return salvar(c);
     }
-    const pagar = p.comprovante ? 'no Pix' : c.pagamento === 'Pix' ? 'Pix na entrega' : c.pagamento === 'Dinheiro' ? 'dinheiro na entrega' : 'paga na entrega, Pix ou dinheiro';
+    const pagar = p.comprovante || (r.mandar_pix && cfg.pix) ? 'no Pix' : c.pagamento === 'Pix' ? 'Pix na entrega' : c.pagamento === 'Dinheiro' ? 'dinheiro na entrega' : 'paga na entrega, Pix ou dinheiro';
     // O alarme toca antes da confirmação: se o envio falhar, o dono já sabe do pedido.
     await alarme(p);
-    await dizer(c, `Fechado! 💚 ${p.qtd} tortinha${p.qtd > 1 ? 's' : ''}, R$ ${p.total}, ${pagar}. Chega em uns ${p.prazo_min} minutos!`);
+    await dizer(c, `Fechado! 💚 ${p.qtd} tortinha${p.qtd > 1 ? 's' : ''}, R$ ${p.total}, ${pagar}${p.troca ? ', e tu posta marcando a gente' : ''}. Chega em uns ${p.prazo_min} minutos!`);
+    if (r.mandar_pix && cfg.pix) await dizer(c, cfg.pix);
     return salvar(c);
+  }
+
+  // A chave vai numa mensagem só dela, copiada do cadastro: a IA nunca digita chave.
+  if (r.mandar_pix && c.qtd > 0) {
+    c.pagamento = 'Pix';
+    if (cfg.pix) {
+      await dizer(c, `Dá R$ ${aberto?.total ?? totalDe(c.qtd, cfg, c.troca)}${cfg.pixNome ? `, no nome de ${cfg.pixNome}` : ''}. A chave é essa 👇`);
+      await dizer(c, cfg.pix);
+      if (!aberto && !temOnde) await dizer(c, 'E me manda tua localização pra eu levar?');
+      return salvar(c);
+    }
+    r.chamar_dono = true;
   }
 
   // Pergunta que só o dono resolve: fica marcada para ele ensinar no painel.
@@ -499,13 +570,13 @@ async function fecharPedido(c: Conversa): Promise<Pedido | null> {
     const agora = mundo.agora();
     const p: Pedido = {
       id: `t${agora.toString(36)}${Math.random().toString(36).slice(2, 6)}`,
-      conversa: c.id, nome: c.nome, qtd: c.qtd, total: c.qtd * cfg.preco, endereco: c.endereco, lat: c.lat, lng: c.lng,
-      pagamento: c.pagamento, comprovante: c.comprovante || '', status: 'confirmado', prazo_min: prazo(await loja.pedidosAbertos(), agora), visto: false,
+      conversa: c.id, nome: c.nome, qtd: c.qtd, total: totalDe(c.qtd, cfg, c.troca), endereco: c.endereco, lat: c.lat, lng: c.lng,
+      pagamento: c.pagamento, comprovante: c.comprovante || '', troca: c.troca && !!cfg.troca && c.qtd >= cfg.troca.min, status: 'confirmado', prazo_min: prazo(await loja.pedidosAbertos(), agora), visto: false,
       criado_em: new Date(agora).toISOString(), saiu_em: null,
     };
     await loja.gravarPedido(p);
     await loja.gravarConfig({ ...cfg, estoque: cfg.estoque - c.qtd });
-    c.comprovante = '';
+    c.comprovante = ''; c.troca = false;
     if (cfg.estoque - c.qtd <= 0) await mundo.avisar('Acabaram os potes', 'Pausa o anúncio para não gastar à toa.');
     return p;
   });
@@ -560,16 +631,38 @@ export async function assumir(id: string, dono: boolean): Promise<Conversa | nul
   return c;
 }
 
+// O dono escolhe, pessoa por pessoa, se o assistente responde, só sugere ou ignora.
+export async function definirModo(id: string, modo: Modo): Promise<Conversa> {
+  const c = (await loja.conversa(id)) || (await loja.conversa(semNove(id))) || novaConversa(semNove(id), '', modo, new Date(mundo.agora()).toISOString());
+  c.modo = modo; c.fixo = true; c.sugestao = ''; c.calado_ate = null;
+  await loja.gravarConversa(c);
+  if (modo !== 'off' && esperaResposta(c)) agendar(c.id, 4000);
+  return c;
+}
+
+// O dono aprovou (ou editou) a sugestão.
+export async function enviarComoDono(id: string, texto: string): Promise<boolean> {
+  const c = await loja.conversa(id);
+  if (!c) return false;
+  await dizer(c, texto);
+  c.falas[c.falas.length - 1].de = 'dono';
+  c.sugestao = '';
+  await salvar(c);
+  return true;
+}
+
 // Mostra o que ele responderia, sem mandar nada para ninguém.
 export async function simular(texto: string): Promise<string> {
   const cfg = await loja.config();
   const em = new Date(mundo.agora()).toISOString();
-  const c: Conversa = { id: 'teste', nome: '', falas: [{ de: 'cliente', texto: texto.slice(0, 500), em }], qtd: 0, endereco: '', lat: null, lng: null, pagamento: '', comprovante: '', calado_ate: null, atualizado_em: em };
+  const c = novaConversa('teste', '', 'auto', em);
+  c.falas = [{ de: 'cliente', texto: texto.slice(0, 500), em }];
   const min = prazo(await loja.pedidosAbertos(), mundo.agora());
   const bruto = await mundo.ia(montarPrompt(c, { ...cfg, estoque: cfg.estoque || 1 }, min)).catch(() => null);
   const r = bruto ? lerJson(bruto) : null;
   if (!r) return `(IA fora do ar) ${semIa(c, cfg).resposta}`;
-  const p = problema(r.resposta, cfg.preco, min);
+  if (r.mandar_pix && cfg.pix) return `${r.resposta} (e manda a chave ${cfg.pix})`;
+  const p = problema(r.resposta, cfg.preco, min, cfg.troca);
   return p ? `(barrada: ${p}) ${r.resposta}` : r.resposta;
 }
 

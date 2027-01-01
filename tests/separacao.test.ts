@@ -18,7 +18,7 @@ test('mensagem da tortinha só toca nas tabelas da tortinha', async () => {
   assert.ok(t.includes('tortinha_conversas')); assert.ok(!t.some(x => ['contacts', 'messages', 'knowledge', 'learnings', 'audit_logs'].includes(x)), t.join());
 });
 test('amigo no WhatsApp pessoal: nada da Girofy é acionado', async () => {
-  const t = await chega('tortinha', 'quanto custa um site?', 'b'); assert.deepEqual([...new Set(t)], ['tortinha_conversas']);
+  const t = await chega('tortinha', 'quanto custa um site?', 'b'); assert.deepEqual([...new Set(t)], ['tortinha_conversas', 'tortinha_conhecidos']);
 });
 test('mensagem da Girofy nunca toca na tortinha', async () => {
   const t = await chega('prospectfy', 'Quero uma tortinha!', 'c'); assert.ok(t.includes('contacts')); assert.ok(!t.some(x => x.startsWith('tortinha')), t.join());
