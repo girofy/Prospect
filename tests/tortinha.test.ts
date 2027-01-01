@@ -77,3 +77,8 @@ test('longe demais chama o dono; repetida é ignorada; desligado não responde',
   cfg.ligado = false; const s = saida.length; await responder(B); assert.equal(saida.length, s);
 });
 test('prazo parado é 20', () => assert.equal(prazo([], t), 20));
+test('toque sem internet: vale a hora do toque, hora absurda é ignorada', async () => {
+  await pedir(A, 1); const id = [...ped.keys()][0]; const toque = new Date(Date.parse(ped.get(id)!.criado_em) + 500).toISOString(); t += 600_000;
+  await mudarPedido(id, 'saiu', toque); assert.equal(ped.get(id)!.saiu_em, toque);
+  await pedir(B, 1); const id2 = [...ped.keys()][1]; await mudarPedido(id2, 'saiu', '2030-01-01T00:00:00Z'); assert.ok(Date.parse(ped.get(id2)!.saiu_em!) <= t);
+});

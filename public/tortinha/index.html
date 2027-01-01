@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Jarvis da Tortinha</title><meta name="robots" content="noindex"><meta name="theme-color" content="#f4f6f1">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icone-192.png"><link rel="apple-touch-icon" href="icone-192.png">
 <style>
 *{box-sizing:border-box;margin:0}[hidden]{display:none!important}
 body{font:17px/1.4 system-ui,sans-serif;background:#f4f6f1;color:#1d2a1a;padding:max(18px,env(safe-area-inset-top)) 16px 48px;max-width:560px;margin:auto}
@@ -14,16 +15,18 @@ button:disabled{opacity:.5}.forte{background:#2f7d32;color:#fff!important}.perig
 .num{font-size:34px;font-weight:750;min-width:56px;text-align:center;font-variant-numeric:tabular-nums}.sub{color:#55634f;font-size:15px}
 .qtd{font-size:24px;font-weight:750}.novo{background:#e3f4dd}
 input{font:18px system-ui;width:100%;padding:13px 14px;border-radius:12px;border:2px solid #d3dccb;margin:10px 0;background:#fff;color:inherit}
+#rede{background:#fff3d6;color:#5d4300;border-radius:14px;padding:12px 16px;margin-bottom:12px}
 #erro{background:#fbe5e1;color:#9b2415;border-radius:14px;padding:12px 16px;margin-bottom:12px}
 .codigo{font-size:32px;font-weight:800;letter-spacing:.12em;text-align:center;margin:12px 0}
 </style></head><body>
-<div id="erro" role="alert" hidden></div>
+<div id="rede" role="status" hidden></div><div id="erro" role="alert" hidden></div>
 <form id="entrar" class="bloco" hidden><h1>Jarvis da Tortinha</h1><label class="sub" for="senha">Senha do painel do Prospect</label><input id="senha" type="password" autocomplete="current-password" required><button class="forte" style="width:100%">Entrar</button></form>
 <main id="app" hidden>
  <div class="topo"><div><h1>Jarvis da Tortinha</h1><p class="sub" id="estado"></p></div><button id="ligar"></button></div>
  <section class="bloco"><div class="linha"><div><strong>Potes prontos</strong><p class="sub" id="resumo"></p></div><div class="linha"><button id="menos" aria-label="Tirar um pote">−</button><span class="num" id="estoque"></span><button id="mais" aria-label="Pôr um pote">+</button></div></div></section>
  <h2>Entregas</h2><div id="pedidos"></div>
  <h2>Ajustes</h2>
+ <section class="bloco" id="instalar"><strong>App no celular</strong><p class="sub" id="comoinstalar">No Chrome, toca nos três pontinhos e em "Adicionar à tela inicial".</p><button id="btinstalar" class="forte" style="width:100%;margin-top:10px" hidden>Instalar o app</button></section>
  <section class="bloco"><strong>Alarme</strong><p class="sub">Toca no app ntfy do teu celular.</p><button id="testar" style="width:100%;margin-top:10px">Testar alarme</button></section>
  <section class="bloco"><strong>WhatsApp do anúncio</strong><p class="sub" id="zap"></p><div id="parear"><label class="sub" for="numero">Número com 55 e DDD</label><input id="numero" inputmode="numeric" value="557481017188"><button id="conectar" style="width:100%">Gerar código</button><div id="codigo"></div></div></section>
 </main>
@@ -31,8 +34,14 @@ input{font:18px system-ui;width:100%;padding:13px 14px;border-radius:12px;border
 const $=i=>document.getElementById(i),K='girofy_painel_token';let tk='';try{tk=localStorage.getItem(K)||''}catch{}
 let dados=null,ocupado=false;
 const erro=m=>{$('erro').hidden=!m;$('erro').textContent=m||''};
-async function api(body){const r=await fetch('/api/tortinha',{method:body?'POST':'GET',headers:{Authorization:'Bearer '+tk,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
- if(r.status===401){$('app').hidden=true;$('entrar').hidden=false;throw new Error('Entra com a senha.')}
+const le=(k,p)=>{try{return JSON.parse(localStorage.getItem(k))??p}catch{return p}},grava=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
+// Sem internet: mostra o último estado salvo e guarda os toques de "Saí" e "Entregue" para enviar depois.
+const aplica=(d,q)=>{for(const x of q){const p=d.pedidos.find(y=>y.id===x.id);if(p)p.status=x.status}return d};
+function aviso(off){const n=le('tort_fila',[]).length,h=le('tort_hora','');$('rede').hidden=!off;$('rede').textContent=off?`Sem conexão com o servidor.${h?` Mostrando o que tinha às ${h}.`:''}${n?` ${n} toque${n>1?'s':''} esperando para enviar.`:''}`:''}
+async function esvaziar(){for(let q=le('tort_fila',[]);q.length;q=le('tort_fila',[])){try{await api(q[0])}catch(e){if(e.rede||e.sessao)throw e}grava('tort_fila',le('tort_fila',[]).slice(1))}}
+async function api(body){const r=await fetch('/api/tortinha',{method:body?'POST':'GET',headers:{Authorization:'Bearer '+tk,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(body?60000:20000)}).catch(()=>{throw Object.assign(new Error('Sem conexão com o servidor.'),{rede:true})});
+ if(r.status>=502)throw Object.assign(new Error('O servidor ainda está ligando.'),{rede:true});
+ if(r.status===401){$('app').hidden=true;$('entrar').hidden=false;throw Object.assign(new Error('Entra com a senha.'),{sessao:true})}
  const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'O servidor não respondeu.');return j}
 function el(t,c,x){const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
 function desenhar(){const d=dados,c=d.config;$('entrar').hidden=true;$('app').hidden=false;
@@ -53,14 +62,23 @@ function desenhar(){const d=dados,c=d.config;$('entrar').hidden=true;$('app').hi
   const b=el('button','forte larga',p.status==='saiu'?'Entregue':'Saí para entregar');b.onclick=()=>agir({acao:'pedido',id:p.id,status:p.status==='saiu'?'entregue':'saiu'});a.append(b);
   const x=el('button','perigo larga','Cancelar pedido');x.onclick=()=>{if(x.dataset.ok)agir({acao:'pedido',id:p.id,status:'cancelado'});else{x.dataset.ok=1;x.textContent='Toca de novo para cancelar'}};a.append(x);
   s.append(a);box.append(s)}}
-async function carregar(){try{dados=await api();erro('');desenhar();if(document.visibilityState==='visible'&&dados.pedidos.some(p=>!p.visto&&p.status==='confirmado'))api({acao:'visto'}).catch(()=>{})}catch(e){erro(e.message)}}
-async function agir(b){if(ocupado)return;ocupado=true;try{const r=await api(b);await carregar();return r}catch(e){erro(e.message)}finally{ocupado=false}}
+async function carregar(){try{await esvaziar();dados=await api();grava('tort_dados',{...dados,pedidos:dados.pedidos.filter(p=>p.status==='confirmado'||p.status==='saiu')});grava('tort_hora',new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}));erro('');aviso(false);desenhar();if(document.visibilityState==='visible'&&dados.pedidos.some(p=>!p.visto&&p.status==='confirmado'))api({acao:'visto'}).catch(()=>{})}catch(e){const g=le('tort_dados',null);if(e.rede&&g){dados=aplica(g,le('tort_fila',[]));desenhar();aviso(true)}else erro(e.message)}}
+async function agir(b){if(ocupado)return;ocupado=true;try{
+ if(b.acao==='pedido'&&b.status!=='cancelado'){b.em=new Date().toISOString();grava('tort_fila',[...le('tort_fila',[]),b]);aplica(dados,[b]);desenhar();await carregar();return}
+ const r=await api(b);await carregar();return r}catch(e){erro(e.message)}finally{ocupado=false}}
 $('ligar').onclick=()=>agir({acao:'ligado',valor:!dados.config.ligado});
 $('menos').onclick=()=>agir({acao:'estoque',valor:dados.config.estoque-1});$('mais').onclick=()=>agir({acao:'estoque',valor:dados.config.estoque+1});
 $('testar').onclick=async()=>{const r=await agir({acao:'testar-alarme'});if(r&&!r.ok)erro('O alarme não saiu. Falta o canal do ntfy no servidor.')};
 $('conectar').onclick=async()=>{const b=$('conectar');b.disabled=true;b.textContent='Gerando…';const r=await agir({acao:'conectar',numero:$('numero').value});b.disabled=false;b.textContent='Gerar código';
  if(r&&r.codigo){$('codigo').replaceChildren(el('div','codigo',r.codigo),el('p','sub','No WhatsApp: Aparelhos conectados > Conectar aparelho > Conectar com número de telefone. Digita esse código.'))}};
 $('entrar').onsubmit=async e=>{e.preventDefault();try{const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:$('senha').value})});const j=await r.json();if(!r.ok)throw new Error(j.error);tk=j.token;try{localStorage.setItem(K,tk)}catch{}$('senha').value='';carregar()}catch(x){erro(x.message)}};
+if('serviceWorker'in navigator)navigator.serviceWorker.register('/tortinha/sw.js',{scope:'/tortinha/'}).catch(()=>{});
+let convite=null;if(matchMedia('(display-mode: standalone)').matches)$('instalar').hidden=true;
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();convite=e;$('btinstalar').hidden=false;$('comoinstalar').textContent='Fica com ícone próprio, igual app, e abre sem internet.'});
+addEventListener('appinstalled',()=>{$('instalar').hidden=true});$('btinstalar').onclick=async()=>{if(convite){await convite.prompt();convite=null;$('btinstalar').hidden=true}};
+addEventListener('online',carregar);
+// Abre na hora com o que está salvo; o servidor pode demorar um minuto para acordar.
+if(tk&&le('tort_dados',null)){dados=aplica(le('tort_dados'),le('tort_fila',[]));desenhar()}
 carregar();setInterval(()=>{if(document.visibilityState==='visible'&&!$('app').hidden&&!$('codigo').contains(document.activeElement))carregar()},15000);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&!$('app').hidden)carregar()});
 </script></body></html>

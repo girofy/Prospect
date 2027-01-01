@@ -55,7 +55,7 @@ export default async function handler(req: any, res: any) {
       case 'visto': await marcarVisto(); return res.status(200).json({ ok: true });
       case 'pedido': {
         if (!['saiu', 'entregue', 'cancelado'].includes(b.status)) return res.status(400).json({ error: 'Status inválido.' });
-        const p = await mudarPedido(String(b.id || ''), b.status);
+        const p = await mudarPedido(String(b.id || ''), b.status, String(b.em || ''));
         return p ? res.status(200).json(p) : res.status(404).json({ error: 'Pedido não encontrado.' });
       }
       case 'conectar': {
