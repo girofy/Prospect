@@ -43,6 +43,10 @@ export default async function handler(req: any, res: any) {
       if (action === 'request_code') {
         const rawPhone = phoneNumber || config.directPairingPhone || '557488126578';
         const cleanPhone = exactPhone(rawPhone);
+        // O WhatsApp da tortinha (pessoal do dono) nunca conecta aqui: senão o atendente da Girofy responderia os clientes dela.
+        if (cleanPhone.slice(-8) === (process.env.TORTINHA_PHONE || '5574981017188').slice(-8)) {
+          return res.status(409).json({ error: 'Esse número é o da tortinha. Conecte ele em /tortinha/.' });
+        }
         // Credenciais da Evolution: o servidor usa as próprias variáveis (o navegador não guarda a chave).
         const evolutionUrl = body.evolutionUrl || process.env.EVOLUTION_URL || '';
         const evolutionKey = body.evolutionKey || process.env.EVOLUTION_API_KEY || '';

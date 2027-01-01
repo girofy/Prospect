@@ -2764,6 +2764,9 @@ async function handler9(req, res) {
       if (action === "request_code") {
         const rawPhone = phoneNumber || config.directPairingPhone || "557488126578";
         const cleanPhone2 = exactPhone(rawPhone);
+        if (cleanPhone2.slice(-8) === (process.env.TORTINHA_PHONE || "5574981017188").slice(-8)) {
+          return res.status(409).json({ error: "Esse n\xFAmero \xE9 o da tortinha. Conecte ele em /tortinha/." });
+        }
         const evolutionUrl = body2.evolutionUrl || process.env.EVOLUTION_URL || "";
         const evolutionKey = body2.evolutionKey || process.env.EVOLUTION_API_KEY || "";
         const instanceName = body2.instanceName || process.env.EVOLUTION_INSTANCE || "prospectfy";
