@@ -14,3 +14,5 @@ create index if not exists tortinha_conversas_atualizado on public.tortinha_conv
 alter table public.tortinha_config enable row level security;
 alter table public.tortinha_conversas enable row level security;
 alter table public.tortinha_pedidos enable row level security;
+alter table public.tortinha_conversas add column if not exists comprovante text not null default '';
+alter table public.tortinha_pedidos add column if not exists comprovante text not null default '';

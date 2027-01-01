@@ -24,7 +24,7 @@ test('mensagem da Girofy nunca toca na tortinha', async () => {
   const t = await chega('prospectfy', 'Quero uma tortinha!', 'c'); assert.ok(t.includes('contacts')); assert.ok(!t.some(x => x.startsWith('tortinha')), t.join());
 });
 test('prompts separados', () => {
-  const c: any = { id: '1', nome: '', falas: [], qtd: 0, endereco: '', lat: null, lng: null, pagamento: '' };
+  const c: any = { id: '1', nome: '', falas: [], qtd: 0, endereco: '', lat: null, lng: null, pagamento: '', comprovante: '' };
   assert.doesNotMatch(montarPrompt(c, { ligado: true, estoque: 7, preco: 10, pix: '' }, 20), /girofy|\bsites?\b|landing/i);
   const g = fs.readFileSync('api/lib/gemini.ts', 'utf8'); assert.doesNotMatch(g.slice(0, g.indexOf('// Texto puro pela mesma cadeia')), /tortinha|abacate/i);
   const f = g.slice(g.indexOf('export async function completarTexto')); assert.doesNotMatch(f, /SYSTEM_PROMPT|loadKnowledge|getTopLearnings/);
