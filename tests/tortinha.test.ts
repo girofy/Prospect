@@ -82,3 +82,27 @@ test('toque sem internet: vale a hora do toque, hora absurda é ignorada', async
   await mudarPedido(id, 'saiu', toque); assert.equal(ped.get(id)!.saiu_em, toque);
   await pedir(B, 1); const id2 = [...ped.keys()][1]; await mudarPedido(id2, 'saiu', '2030-01-01T00:00:00Z'); assert.ok(Date.parse(ped.get(id2)!.saiu_em!) <= t);
 });
+const foto = { imageMessage: { mimetype: 'image/jpeg' } }, pdf = { documentWithCaptionMessage: { message: { documentMessage: { mimetype: 'application/pdf' } } } };
+const ve = (o: any) => { mundo.ver = async () => JSON.stringify(o); };
+test('comprovante antes de fechar: vai junto no pedido, sem confirmar pagamento', async () => {
+  await txt(A, 'Quero uma tortinha!'); await msg(A, onde); ve({ tipo: 'comprovante', valor: '20,00', recebedor: 'Júlio César', data: '01/01 09:10' }); await msg(A, foto);
+  ia.push({ resposta: 'ok', qtd: 2, fechar: true }); await responder(A); const p = [...ped.values()][0];
+  assert.match(p.comprovante, /R\$ 20,00, para Júlio César/); assert.match(saida[0], /recebi teu comprovante e vou conferir/); assert.ok(avisos.includes('Comprovante de Pix')); assert.equal(conv.get(A)!.comprovante, '');
+});
+test('comprovante em PDF depois do pedido fechado entra no pedido certo', async () => {
+  await pedir(A, 1); await pedir(B, 1); ve({ tipo: 'comprovante', valor: 10 }); await msg(B, pdf); const [a, b] = [...ped.values()]; assert.equal(a.comprovante, ''); assert.match(b.comprovante, /10,00/);
+});
+test('foto da casa vira referência; foto ilegível chama o dono; número na foto não vira quantidade', async () => {
+  await txt(A, 'Quero uma tortinha!'); ve({ tipo: 'lugar', descricao: 'portão azul, número 68' }); await msg(A, foto); assert.match(conv.get(A)!.endereco, /portão azul/);
+  mundo.ver = async () => null; await msg(A, foto); assert.ok(avisos.includes('Olha essa foto')); await responder(A); assert.equal(conv.get(A)!.qtd, 0);
+});
+test('nunca diz que o Pix caiu', () => {
+  for (const r of ['Seu pix caiu aqui!', 'Pagamento confirmado!', 'Recebi o pagamento, valeu!']) assert.ok(problema(r, 10, 20), r);
+  assert.equal(problema('Recebi teu comprovante, o pagamento vai ser conferido!', 10, 20), null);
+});
+test('foto de amigo: nem abre', async () => { let abriu = false; mundo.ver = async () => { abriu = true; return null; }; await msg(A, foto); assert.equal(abriu, false); assert.equal(conv.size, 0); });
+test('comprovante repetido ou de valor menor acende alerta', async () => {
+  const codigo = 'E1234567820270101091012345'; await pedir(A, 2); await pedir(B, 2);
+  ve({ tipo: 'comprovante', valor: 20, codigo }); await msg(A, foto); ve({ tipo: 'comprovante', valor: 5, codigo }); await msg(B, foto);
+  const [a, b] = [...ped.values()]; assert.doesNotMatch(a.comprovante, /ATENÇÃO/); assert.match(b.comprovante, /JÁ USADO/); assert.match(b.comprovante, /menor que os R\$ 20/);
+});

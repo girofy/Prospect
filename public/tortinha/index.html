@@ -16,6 +16,7 @@ button:disabled{opacity:.5}.forte{background:#2f7d32;color:#fff!important}.perig
 .qtd{font-size:24px;font-weight:750}.novo{background:#e3f4dd}
 input{font:18px system-ui;width:100%;padding:13px 14px;border-radius:12px;border:2px solid #d3dccb;margin:10px 0;background:#fff;color:inherit}
 #rede{background:#fff3d6;color:#5d4300;border-radius:14px;padding:12px 16px;margin-bottom:12px}
+.comp{background:#fff3d6;color:#5d4300;border-radius:12px;padding:10px 12px;margin-top:10px;font-size:15px}
 #erro{background:#fbe5e1;color:#9b2415;border-radius:14px;padding:12px 16px;margin-bottom:12px}
 .codigo{font-size:32px;font-weight:800;letter-spacing:.12em;text-align:center;margin:12px 0}
 </style></head><body>
@@ -57,6 +58,7 @@ function desenhar(){const d=dados,c=d.config;$('entrar').hidden=true;$('app').hi
   const ate=new Date(Date.parse(p.criado_em)+p.prazo_min*6e4).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
   s.append(el('p','',`${p.nome||'Cliente'} · entregar até ${ate}`));
   s.append(el('p','sub',[p.endereco||(p.lat!=null?'Localização no mapa':''),p.pagamento||'Pagamento: perguntar'].filter(Boolean).join(' · ')));
+  if(p.comprovante)s.append(el('p','comp','Comprovante: '+p.comprovante+'. Confere no banco.'));
   const a=el('div','acoes'),m=el('a','bt'+(p.status==='saiu'?' forte':''),'Abrir mapa');m.href=p.mapa;m.target='_blank';m.rel='noopener';a.append(m);
   if(/^\d+$/.test(p.conversa)){const w=el('a','bt','Conversa');w.href='https://wa.me/'+p.conversa;w.target='_blank';w.rel='noopener';a.append(w)}
   const b=el('button','forte larga',p.status==='saiu'?'Entregue':'Saí para entregar');b.onclick=()=>agir({acao:'pedido',id:p.id,status:p.status==='saiu'?'entregue':'saiu'});a.append(b);

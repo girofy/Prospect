@@ -552,3 +552,24 @@ export async function completarTexto(prompt: string): Promise<string | null> {
   }
   return null;
 }
+
+// Lê uma imagem ou PDF com os modelos Gemini (os únicos da cadeia que enxergam).
+export async function lerMidia(prompt: string, media: IncomingMedia): Promise<string | null> {
+  const cfg = await db.getConfig();
+  const key = (cfg.geminiApiKey || process.env.GEMINI_API_KEY || '').trim();
+  if (!key) return null;
+  const cadeia = [...chainFrom(cfg), ...defaultChain(cfg)].filter(x => x.provider === 'gemini');
+  for (const item of cadeia.filter((x, i) => cadeia.findIndex(y => y.model === x.model) === i)) {
+    if (isPaused(cfg, item)) continue;
+    if (!(await reserveAiCall())) return null;
+    try {
+      const out = await callGemini(key, item.model, prompt, media, 300);
+      if (out) return out;
+    } catch (err: any) {
+      const msg = String(err?.message || err);
+      console.error(`[IA] ${item.model} não leu a mídia:`, msg.slice(0, 200));
+      if (err?.status === 429 || /429|RESOURCE_EXHAUSTED/i.test(msg)) await pauseModel(item, err?.pauseMs ?? pauseMsFrom(msg));
+    }
+  }
+  return null;
+}
