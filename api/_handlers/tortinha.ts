@@ -1,5 +1,5 @@
 // Painel do Jarvis da Tortinha (rota protegida pelo login do painel).
-import { loja, ajustar, mudarPedido, marcarVisto, mapa, prazo, appUrl, INSTANCIA } from '../lib/tortinha';
+import { assumir, simular, numeros, loja, ajustar, mudarPedido, marcarVisto, mapa, prazo, appUrl, INSTANCIA } from '../lib/tortinha';
 import { getEvolutionCfg, getEvolutionState } from '../lib/evolution';
 import { pushOwner, CANAL_TORTINHA } from '../lib/alert';
 import { mesmoChip, CHIP_TORTINHA } from '../lib/chips';
@@ -33,6 +33,16 @@ async function conectar(numero: string): Promise<string> {
 export default async function handler(req: any, res: any) {
   try {
     if (req.method === 'GET') {
+      const aba = new URL(req.url || '/', 'http://x').searchParams.get('aba');
+      const semana = new Date(Date.now() - 8 * 86400_000).toISOString();
+      if (aba === 'conversas') return res.status(200).json({ conversas: await loja.conversasRecentes(semana) });
+      if (aba === 'numeros') return res.status(200).json(numeros(await loja.pedidosDesde(semana), await loja.conversasRecentes(semana, 500), Date.now()));
+      if (aba === 'agente') {
+        const cs = await loja.conversasRecentes(new Date(Date.now() - 30 * 86400_000).toISOString(), 300);
+        const duvidas = [...new Set(cs.flatMap(c => c.falas.filter(f => f.duvida).map(f => f.texto)))].slice(0, 20);
+        const cfg = await loja.config();
+        return res.status(200).json({ treino: cfg.treino || '', preco: cfg.preco, duvidas });
+      }
       const hoje = new Date(Date.now() - 18 * 3600_000).toISOString();
       const [config, recentes, abertos, zap] = await Promise.all([loja.config(), loja.pedidosDesde(hoje), loja.pedidosAbertos(), getEvolutionState(INSTANCIA)]);
       const ids = new Set(abertos.map(p => p.id));
@@ -51,6 +61,20 @@ export default async function handler(req: any, res: any) {
         const n = Math.floor(Number(b.valor));
         if (!(n >= 0 && n <= 500)) return res.status(400).json({ error: 'Quantidade inválida.' });
         return res.status(200).json(await ajustar({ estoque: n }));
+      }
+      case 'treino': {
+        const preco = Number(b.preco);
+        if (!(preco >= 1 && preco <= 500)) return res.status(400).json({ error: 'Preço inválido.' });
+        await ajustar({ treino: String(b.treino || '').slice(0, 2000), preco });
+        return res.status(200).json({ ok: true });
+      }
+      case 'simular': {
+        const t = String(b.texto || '').trim();
+        return t ? res.status(200).json({ resposta: await simular(t) }) : res.status(400).json({ error: 'Escreve uma pergunta.' });
+      }
+      case 'assumir': {
+        const c = await assumir(String(b.id || ''), b.valor === true);
+        return c ? res.status(200).json({ ok: true }) : res.status(404).json({ error: 'Conversa não encontrada.' });
       }
       case 'visto': await marcarVisto(); return res.status(200).json({ ok: true });
       case 'pedido': {

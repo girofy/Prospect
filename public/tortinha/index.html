@@ -1,10 +1,10 @@
 <!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Jarvis da Tortinha</title><meta name="robots" content="noindex"><meta name="theme-color" content="#f4f6f1">
+<title>Tortinha</title><meta name="robots" content="noindex"><meta name="theme-color" content="#f4f6f1">
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icone-192.png"><link rel="apple-touch-icon" href="icone-192.png">
 <style>
 *{box-sizing:border-box;margin:0}[hidden]{display:none!important}
-body{font:17px/1.4 system-ui,sans-serif;background:#f4f6f1;color:#1d2a1a;padding:max(18px,env(safe-area-inset-top)) 16px 48px;max-width:560px;margin:auto}
+body{font:17px/1.4 system-ui,sans-serif;background:#f4f6f1;color:#1d2a1a;padding:max(18px,env(safe-area-inset-top)) 16px 110px;max-width:560px;margin:auto}
 h1{font-size:24px;letter-spacing:-.02em}h2{font-size:18px;margin:28px 0 10px}
 .topo{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px}
 .bloco{background:#fff;border-radius:20px;padding:18px;margin-bottom:12px}
@@ -15,6 +15,14 @@ button:disabled{opacity:.5}.forte{background:#2f7d32;color:#fff!important}.perig
 .num{font-size:34px;font-weight:750;min-width:56px;text-align:center;font-variant-numeric:tabular-nums}.sub{color:#55634f;font-size:15px}
 .qtd{font-size:24px;font-weight:750}.novo{background:#e3f4dd}
 input{font:18px system-ui;width:100%;padding:13px 14px;border-radius:12px;border:2px solid #d3dccb;margin:10px 0;background:#fff;color:inherit}
+textarea{font:17px/1.45 system-ui;width:100%;min-height:150px;padding:13px 14px;border-radius:12px;border:2px solid #d3dccb;margin:10px 0;background:#fff;color:inherit;resize:vertical}textarea:focus-visible{outline:3px solid #2f7d32}
+#dock{position:fixed;inset:auto 0 0;background:#fff;box-shadow:0 -2px 14px #1d2a1a14;padding:6px 6px max(8px,env(safe-area-inset-bottom));z-index:5}#dock div{display:flex;max-width:560px;margin:auto}
+#dock button{flex:1;min-width:0;flex-direction:column;gap:2px;background:none;font:600 12px system-ui;color:#55634f;padding:6px 0;min-height:54px;border-radius:14px}#dock button[aria-current]{background:#e3f4dd;color:#1f5c22}#dock svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.conv{display:block;width:100%;text-align:left;background:#fff;border-radius:18px;padding:14px 16px;margin-bottom:10px;font-weight:400}.conv b{display:flex;justify-content:space-between;gap:10px}.conv span.p{display:block;color:#55634f;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tag{font-size:13px;font-weight:600;color:#1f5c22}.tag.q{color:#8a4b00}
+.b{max-width:84%;width:fit-content;padding:10px 14px;border-radius:18px;margin:6px 0;background:#fff;overflow-wrap:anywhere}.b.eu{margin-left:auto;background:#d9f0d0}.b.dono{margin-left:auto;background:#dfe7f5}.b small{display:block;color:#55634f;font-size:12px}
+.grade{display:grid;grid-template-columns:1fr 1fr;gap:12px}.grade .bloco{margin:0}.grade .n{font-size:30px;font-weight:750;letter-spacing:-.02em}
+.barras{display:flex;align-items:flex-end;gap:8px;height:170px;margin-top:14px}.barras div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;font-size:13px;color:#55634f}.barras i{display:block;width:100%;background:#2f7d32;border-radius:8px 8px 3px 3px;margin:4px 0;min-height:3px}.barras i.z{background:#d3dccb}
 #rede{background:#fff3d6;color:#5d4300;border-radius:14px;padding:12px 16px;margin-bottom:12px}
 .comp{background:#fff3d6;color:#5d4300;border-radius:12px;padding:10px 12px;margin-top:10px;font-size:15px}
 .canal{font-weight:700;word-break:break-all;background:#f4f6f1;border-radius:12px;padding:12px;margin:10px 0;user-select:all}
@@ -22,16 +30,24 @@ input{font:18px system-ui;width:100%;padding:13px 14px;border-radius:12px;border
 .codigo{font-size:32px;font-weight:800;letter-spacing:.12em;text-align:center;margin:12px 0}
 </style></head><body>
 <div id="rede" role="status" hidden></div><div id="erro" role="alert" hidden></div>
-<form id="entrar" class="bloco" hidden><h1>Jarvis da Tortinha</h1><label class="sub" for="senha">Senha do painel do Prospect</label><input id="senha" type="password" autocomplete="current-password" required><button class="forte" style="width:100%">Entrar</button></form>
+<form id="entrar" class="bloco" hidden><h1>Tortinha</h1><label class="sub" for="senha">Senha do painel do Prospect</label><input id="senha" type="password" autocomplete="current-password" required><button class="forte" style="width:100%">Entrar</button></form>
 <main id="app" hidden>
- <div class="topo"><div><h1>Jarvis da Tortinha</h1><p class="sub" id="estado"></p></div><button id="ligar"></button></div>
- <section class="bloco"><div class="linha"><div><strong>Potes prontos</strong><p class="sub" id="resumo"></p></div><div class="linha"><button id="menos" aria-label="Tirar um pote">−</button><span class="num" id="estoque"></span><button id="mais" aria-label="Pôr um pote">+</button></div></div></section>
- <h2>Entregas</h2><div id="pedidos"></div>
- <h2>Ajustes</h2>
+ <div class="topo"><div><h1>Tortinha</h1><p class="sub" id="estado"></p></div><button id="ligar"></button></div>
+ <div id="aba-hoje"><section class="bloco"><div class="linha"><div><strong>Potes prontos</strong><p class="sub" id="resumo"></p></div><div class="linha"><button id="menos" aria-label="Tirar um pote">−</button><span class="num" id="estoque"></span><button id="mais" aria-label="Pôr um pote">+</button></div></div></section>
+ <h2>Entregas</h2><div id="pedidos"></div></div>
+ <div id="aba-conversas" hidden></div>
+ <div id="aba-numeros" hidden></div>
+ <div id="aba-agente" hidden>
+  <section class="bloco"><strong>O que ele sabe</strong><p class="sub">Escreve do teu jeito, uma coisa por linha. Ele usa na próxima resposta.</p><label class="sub" for="treino" hidden>Treinamento</label><textarea id="treino" maxlength="2000" placeholder="Ex.: A tortinha dura 2 dias na geladeira.&#10;Não faço entrega depois das 21h."></textarea><label class="sub" for="preco">Preço de cada uma (R$)</label><input id="preco" inputmode="numeric"><button id="salvartreino" class="forte" style="width:100%">Salvar</button></section>
+  <section class="bloco"><strong>Testar</strong><p class="sub">Só mostra a resposta aqui. Não manda pra ninguém.</p><label for="pergunta" class="sub" hidden>Pergunta de cliente</label><input id="pergunta" placeholder="Ex.: dura quantos dias?"><button id="simular" style="width:100%">Ver resposta</button><div id="resposta" role="status"></div></section>
+  <section class="bloco"><strong>Ele não soube responder</strong><div id="duvidas"></div></section>
+ </div>
+ <div id="aba-ajustes" hidden>
  <section class="bloco" id="instalar"><strong>App no celular</strong><p class="sub" id="comoinstalar">No Chrome, toca nos três pontinhos e em "Adicionar à tela inicial".</p><button id="btinstalar" class="forte" style="width:100%;margin-top:10px" hidden>Instalar o app</button></section>
  <section class="bloco"><strong>Alarme</strong><p class="sub">1. Instala o app ntfy. 2. Entra no canal abaixo. 3. Testa.</p><p id="canal" class="canal"></p><div class="acoes" style="margin-top:0"><a class="bt" id="entrarcanal">Entrar no canal</a><button id="copiar">Copiar nome</button></div><button id="testar" style="width:100%;margin-top:10px">Testar alarme</button></section>
- <section class="bloco"><strong>WhatsApp do anúncio</strong><p class="sub" id="zap"></p><div id="parear"><label class="sub" for="numero">Número com 55 e DDD</label><input id="numero" inputmode="numeric" value="557481017188"><button id="conectar" style="width:100%">Gerar código</button><div id="codigo"></div></div></section>
+ <section class="bloco"><strong>WhatsApp do anúncio</strong><p class="sub" id="zap"></p><div id="parear"><label class="sub" for="numero">Número com 55 e DDD</label><input id="numero" inputmode="numeric" value="557481017188"><button id="conectar" style="width:100%">Gerar código</button><div id="codigo"></div></div></section></div>
 </main>
+<nav id="dock" aria-label="Seções" hidden><div></div></nav>
 <script>
 const $=i=>document.getElementById(i),K='girofy_painel_token';let tk='';try{tk=localStorage.getItem(K)||''}catch{}
 let dados=null,ocupado=false;
@@ -43,12 +59,12 @@ function aviso(off){const n=le('tort_fila',[]).length,h=le('tort_hora','');$('re
 let enviando=null;
 function esvaziar(){return enviando||=(async()=>{for(let q=le('tort_fila',[]);q.length;q=le('tort_fila',[])){const x=q[0];try{await api(x)}catch(e){if(e.rede||e.sessao)throw e}
  grava('tort_fila',le('tort_fila',[]).filter(y=>!(y.id===x.id&&y.status===x.status&&y.em===x.em)))}})().finally(()=>{enviando=null})}
-async function api(body){const r=await fetch('/api/tortinha',{method:body?'POST':'GET',headers:{Authorization:'Bearer '+tk,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(body?60000:20000)}).catch(()=>{throw Object.assign(new Error('Sem conexão com o servidor.'),{rede:true})});
+async function api(body,aba){const r=await fetch('/api/tortinha'+(aba?'?aba='+aba:''),{method:body?'POST':'GET',headers:{Authorization:'Bearer '+tk,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(body?60000:20000)}).catch(()=>{throw Object.assign(new Error('Sem conexão com o servidor.'),{rede:true})});
  if(r.status>=502)throw Object.assign(new Error('O servidor ainda está ligando.'),{rede:true});
- if(r.status===401){$('app').hidden=true;$('entrar').hidden=false;throw Object.assign(new Error('Entra com a senha.'),{sessao:true})}
+ if(r.status===401){$('app').hidden=true;$('dock').hidden=true;$('entrar').hidden=false;throw Object.assign(new Error('Entra com a senha.'),{sessao:true})}
  const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'O servidor não respondeu.');return j}
 function el(t,c,x){const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
-function desenhar(){const d=dados,c=d.config;$('entrar').hidden=true;$('app').hidden=false;
+function desenhar(){const d=dados,c=d.config;$('entrar').hidden=true;$('app').hidden=false;$('dock').hidden=false;
  $('ligar').textContent=c.ligado?'Desligar':'Ligar';$('ligar').className=c.ligado?'':'forte';
  const on=d.zap==='open';$('estado').textContent=!on?'WhatsApp desconectado':c.ligado?`Atendendo. Prazo agora: ${d.prazo} min`:'Desligado: ninguém é respondido';
  $('estoque').textContent=c.estoque;$('menos').disabled=c.estoque<1;$('resumo').textContent=`Vendidas: ${d.vendidas} · R$ ${d.total}`;
@@ -72,6 +88,34 @@ async function carregar(){try{await esvaziar();dados=await api();grava('tort_dad
 async function agir(b){if(ocupado)return;ocupado=true;try{
  if(b.acao==='pedido'&&b.status!=='cancelado'){b.em=new Date().toISOString();grava('tort_fila',[...le('tort_fila',[]),b]);aplica(dados,[b]);desenhar();await carregar();return}
  const r=await api(b);await carregar();return r}catch(e){erro(e.message)}finally{ocupado=false}}
+// Abas, com os mesmos nomes do painel da Girofy.
+const ICO={hoje:'M3 11l9-8 9 8v10H3z',conversas:'M4 5h16v11H9l-5 4z',numeros:'M5 20V10M12 20V4M19 20v-7',agente:'M12 3v3M6 8h12v10H6zM9 13h.01M15 13h.01',ajustes:'M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4'};
+let aba='hoje',aberta=null;
+const quando=x=>{const d=new Date(x),h=d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});return d.toDateString()===new Date().toDateString()?h:d.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'})+' '+h};
+for(const [k,n] of [['hoje','Hoje'],['conversas','Conversas'],['numeros','Números'],['agente','Agente'],['ajustes','Ajustes']]){const b=el('button');b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+ICO[k]+'"/></svg>';b.append(n);b.dataset.a=k;b.onclick=()=>irPara(k);$('dock').firstChild.append(b)}
+function irPara(k){aba=k;aberta=null;for(const b of $('dock').querySelectorAll('button'))b.dataset.a===k?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');for(const x of ['hoje','conversas','numeros','agente','ajustes'])$('aba-'+x).hidden=x!==k;scrollTo(0,0);abrirAba()}
+async function abrirAba(quieto){if(!['conversas','numeros','agente'].includes(aba))return;const k=aba,box=$('aba-'+k);if(!quieto&&k!=='agente')box.replaceChildren(el('p','sub','Carregando…'));
+ try{const d=await api(null,k);if(aba!==k)return;k==='conversas'?verConversas(d.conversas):k==='numeros'?verNumeros(d):verAgente(d)}catch(e){if(!quieto&&k!=='agente')box.replaceChildren(el('p','bloco sub',e.rede?'Essa parte precisa de internet.':e.message))}}
+const calado=c=>c.calado_ate&&Date.parse(c.calado_ate)>Date.now(),nome=c=>c.nome||(/^\d+$/.test(c.id)?'+'+c.id:'Cliente');
+function verConversas(l){const box=$('aba-conversas'),a=aberta&&l.find(c=>c.id===aberta);if(a)return verUma(a);box.replaceChildren(el('h2','','Conversas'));if(!l.length)box.append(el('p','bloco sub','Quem chamar pelo anúncio aparece aqui. Conversa pessoal nunca entra.'));
+ for(const c of l){const b=el('button','conv'),t=el('b','',nome(c));t.append(el('small','sub',quando(c.atualizado_em)));const u=c.falas[c.falas.length-1]||{texto:''};b.append(t,el('span','p',(u.de==='cliente'?'':'Você: ')+u.texto));const q=calado(c);b.append(el('span','tag'+(q?' q':''),q?'Contigo':'Assistente atendendo'));b.onclick=()=>{aberta=c.id;verUma(c);scrollTo(0,document.body.scrollHeight)};box.append(b)}}
+function verUma(c){const box=$('aba-conversas'),v=el('button','','Voltar');v.onclick=()=>{aberta=null;abrirAba()};box.replaceChildren(v,el('h2','',nome(c)));
+ for(const f of c.falas){const b=el('div','b'+(f.de==='jarvis'?' eu':f.de==='dono'?' dono':''),f.texto);b.append(el('small','',({cliente:'',jarvis:'Assistente · ',dono:'Você · '})[f.de]+quando(f.em)));box.append(b)}
+ const a=el('div','acoes'),q=calado(c),t=el('button',q?'forte':'',q?'Devolver pro assistente':'Assumir conversa');t.onclick=async()=>{await agir({acao:'assumir',id:c.id,valor:!q});abrirAba(true)};a.append(t);
+ if(/^\d+$/.test(c.id)){const w=el('a','bt','Abrir no zap');w.href='https://wa.me/'+c.id;w.target='_blank';w.rel='noopener';a.append(w)}else t.className+=' larga';box.append(a)}
+function verNumeros(d){const box=$('aba-numeros'),g=el('div','grade');box.replaceChildren(el('h2','','Últimos 7 dias'));
+ const pct=d.clientes?Math.min(100,Math.round(d.compraram/d.clientes*100)):0;
+ for(const [n,t] of [['R$ '+d.total,'Faturado'],[d.potes,'Potes vendidos'],[d.clientes,'Clientes atendidos'],[d.clientes?pct+'%':'–','Compraram'],[d.pedidos?(d.potes/d.pedidos).toFixed(1).replace('.',','):'–','Potes por pedido'],[d.pico==null?'–':d.pico+'h','Hora que mais vende']]){const b=el('div','bloco');b.append(el('div','n',n),el('p','sub',t));g.append(b)}
+ const m=Math.max(1,...d.dias.map(x=>x.potes)),s=el('section','bloco'),bs=el('div','barras');s.style.marginTop='12px';s.append(el('strong','','Potes por dia'));
+ for(const x of d.dias){const c=el('div'),i=el('i',x.potes?'':'z');i.style.height=x.potes/m*75+'%';c.append(x.potes||'',i,x.dia.slice(8)+'/'+x.dia.slice(5,7));bs.append(c)}s.append(bs);
+ box.append(g,s,el('p','sub','Conta só o que fechou pelo assistente'+(d.cancelados?`. Cancelados: ${d.cancelados}.`:'.')))}
+let mexeu=false;
+function verAgente(d){if(!mexeu){$('treino').value=d.treino;$('preco').value=d.preco}const q=$('duvidas');q.replaceChildren();if(!d.duvidas.length)q.append(el('p','sub','Nada por enquanto. O que ele não souber aparece aqui pra tu ensinar.'));
+ for(const t of d.duvidas){const l=el('div','linha');l.style.marginTop='10px';l.append(el('span','',t));const b=el('button','','Ensinar');b.onclick=()=>{mexeu=true;$('treino').value=($('treino').value.trim()+'\nSe perguntarem "'+t.slice(0,100)+'": ').trimStart();$('treino').focus()};l.append(b);q.append(l)}}
+$('treino').oninput=$('preco').oninput=()=>{mexeu=true;$('salvartreino').textContent='Salvar'};
+$('salvartreino').onclick=async()=>{const r=await agir({acao:'treino',treino:$('treino').value,preco:$('preco').value.replace(',','.')});if(r){mexeu=false;$('salvartreino').textContent='Salvo'}};
+$('simular').onclick=async()=>{const b=$('simular');b.disabled=true;b.textContent='Pensando…';const r=await agir({acao:'simular',texto:$('pergunta').value});b.disabled=false;b.textContent='Ver resposta';if(r)$('resposta').replaceChildren(el('div','b eu',r.resposta))};
+irPara('hoje');
 $('ligar').onclick=()=>agir({acao:'ligado',valor:!dados.config.ligado});
 $('menos').onclick=()=>agir({acao:'estoque',valor:dados.config.estoque-1});$('mais').onclick=()=>agir({acao:'estoque',valor:dados.config.estoque+1});
 $('copiar').onclick=async()=>{try{await navigator.clipboard.writeText(dados.canal);$('copiar').textContent='Copiado'}catch{erro('Segura o dedo no nome do canal para copiar.')}};
@@ -86,6 +130,6 @@ addEventListener('appinstalled',()=>{$('instalar').hidden=true});$('btinstalar')
 addEventListener('online',carregar);
 // Abre na hora com o que está salvo; o servidor pode demorar um minuto para acordar.
 if(tk&&le('tort_dados',null)){dados=aplica(le('tort_dados'),le('tort_fila',[]));desenhar()}
-carregar();setInterval(()=>{if(document.visibilityState==='visible'&&!$('app').hidden&&!$('codigo').contains(document.activeElement))carregar()},15000);
+carregar();setInterval(()=>{if(document.visibilityState==='visible'&&!$('app').hidden){carregar();if(aba==='conversas'||aba==='numeros')abrirAba(true)}},15000);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&!$('app').hidden)carregar()});
 </script></body></html>

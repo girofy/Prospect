@@ -3081,8 +3081,8 @@ var loja = {
   async gravarConversa(c) {
     ok(await supabase().from("tortinha_conversas").upsert(c, { onConflict: "id" }), "gravarConversa");
   },
-  async conversasRecentes(desde) {
-    return ok(await supabase().from("tortinha_conversas").select("*").gte("atualizado_em", desde).order("atualizado_em", { ascending: false }).limit(50), "recentes") || [];
+  async conversasRecentes(desde, limite = 50) {
+    return ok(await supabase().from("tortinha_conversas").select("*").gte("atualizado_em", desde).order("atualizado_em", { ascending: false }).limit(limite), "recentes") || [];
   },
   async pedidosAbertos() {
     return ok(await supabase().from("tortinha_pedidos").select("*").in("status", ["confirmado", "saiu"]).order("criado_em"), "abertos") || [];
@@ -3330,7 +3330,10 @@ FATOS (s\xF3 existe isto; n\xE3o invente mais nada)
 - Pagamento na entrega, no Pix ou em dinheiro.
 - Leva abacate, leite condensado, creme de leite, bolacha, manteiga e lim\xE3o. Ou seja: TEM leite e trigo. Com alergia ou intoler\xE2ncia a isso, diga claro que tem e que \xE9 melhor n\xE3o comer.
 - Comprovante de Pix: n\xE3o comente nem agrade\xE7a, responda s\xF3 o resto da conversa. Se a pessoa PERGUNTAR se o Pix chegou, diga que vai confirmar e marque chamar_dono. NUNCA diga que o pagamento caiu.
-- Diabetes e outras d\xFAvidas de sa\xFAde, retirada no local, pedido para outro dia ou outra cidade: voc\xEA n\xE3o sabe. Diga que vai confirmar e marque chamar_dono.
+- Diabetes e outras d\xFAvidas de sa\xFAde, retirada no local, pedido para outro dia ou outra cidade, e o que n\xE3o estiver aqui: voc\xEA n\xE3o sabe, a n\xE3o ser que o dono tenha ensinado abaixo. Diga que vai confirmar e marque chamar_dono.
+${cfg.treino?.trim() ? `
+- O DONO ENSINOU (vale como fato; pre\xE7o, prazo e potes continuam os de cima):
+${cfg.treino.trim().slice(0, 2e3)}` : ""}
 
 COMO FALAR
 - Igual gente no zap: curtinho (at\xE9 20 palavras), simp\xE1tico, simples, do jeito baiano sem exagero. No m\xE1ximo um emoji. Uma pergunta por vez. Sem lista e sem text\xE3o.
@@ -3484,6 +3487,10 @@ A resposta anterior foi recusada: ${recusa}. Corrija.` : "")).catch(() => null);
     await dizer(c, `Fechado! \u{1F49A} ${p.qtd} tortinha${p.qtd > 1 ? "s" : ""}, R$ ${p.total}, ${pagar}. Chega em uns ${p.prazo_min} minutos!`);
     return salvar(c);
   }
+  if (r.chamar_dono) {
+    const q = [...c.falas].reverse().find((f) => f.de === "cliente" && !f.texto.startsWith("["));
+    if (q) q.duvida = true;
+  }
   await dizer(c, r.resposta);
   await salvar(c);
   if (r.chamar_dono || r.fechar && aberto) await mundo.avisar("Precisa de tu", "O cliente da tortinha pediu algo que s\xF3 tu resolve. Abre o WhatsApp.");
@@ -3552,6 +3559,43 @@ async function ajustar(patch) {
     await loja.gravarConfig(c);
     return c;
   });
+}
+async function assumir(id, dono) {
+  const c = await loja.conversa(id);
+  if (!c) return null;
+  c.calado_ate = dono ? new Date(mundo.agora() + 12 * 36e5).toISOString() : null;
+  await loja.gravarConversa(c);
+  if (!dono && esperaResposta(c)) agendar(id, 5e3);
+  return c;
+}
+async function simular(texto) {
+  const cfg = await loja.config();
+  const em = new Date(mundo.agora()).toISOString();
+  const c = { id: "teste", nome: "", falas: [{ de: "cliente", texto: texto.slice(0, 500), em }], qtd: 0, endereco: "", lat: null, lng: null, pagamento: "", comprovante: "", calado_ate: null, atualizado_em: em };
+  const min = prazo(await loja.pedidosAbertos(), mundo.agora());
+  const bruto = await mundo.ia(montarPrompt(c, { ...cfg, estoque: cfg.estoque || 1 }, min)).catch(() => null);
+  const r = bruto ? lerJson(bruto) : null;
+  if (!r) return `(IA fora do ar) ${semIa(c, cfg).resposta}`;
+  const p = problema(r.resposta, cfg.preco, min);
+  return p ? `(barrada: ${p}) ${r.resposta}` : r.resposta;
+}
+function numeros(pedidos, conversas, agora) {
+  const dia = (x) => new Date(new Date(x).getTime() - 3 * 36e5).toISOString().slice(0, 10);
+  const bons = pedidos.filter((p) => p.status !== "cancelado");
+  const dias = Array.from({ length: 7 }, (_, i) => dia(agora - (6 - i) * 864e5)).map((d) => {
+    const doDia = bons.filter((p) => dia(p.criado_em) === d);
+    return { dia: d, potes: doDia.reduce((s, p) => s + p.qtd, 0), total: doDia.reduce((s, p) => s + Number(p.total), 0) };
+  });
+  const semana = bons.filter((p) => dia(p.criado_em) >= dias[0].dia);
+  const clientes = conversas.filter((c) => c.falas[0] && dia(c.atualizado_em) >= dias[0].dia);
+  const compraram = new Set(semana.map((p) => p.conversa)).size;
+  const horas = /* @__PURE__ */ new Map();
+  for (const p of semana) {
+    const h = new Date(new Date(p.criado_em).getTime() - 3 * 36e5).getUTCHours();
+    horas.set(h, (horas.get(h) || 0) + p.qtd);
+  }
+  const pico = [...horas].sort((a, b) => b[1] - a[1])[0];
+  return { dias, potes: semana.reduce((s, p) => s + p.qtd, 0), total: semana.reduce((s, p) => s + Number(p.total), 0), pedidos: semana.length, clientes: clientes.length, compraram, cancelados: pedidos.filter((p) => p.status === "cancelado" && dia(p.criado_em) >= dias[0].dia).length, pico: pico ? pico[0] : null };
 }
 async function iniciarTortinha() {
   try {
@@ -4737,6 +4781,16 @@ async function conectar(numero) {
 async function handler22(req, res) {
   try {
     if (req.method === "GET") {
+      const aba = new URL(req.url || "/", "http://x").searchParams.get("aba");
+      const semana = new Date(Date.now() - 8 * 864e5).toISOString();
+      if (aba === "conversas") return res.status(200).json({ conversas: await loja.conversasRecentes(semana) });
+      if (aba === "numeros") return res.status(200).json(numeros(await loja.pedidosDesde(semana), await loja.conversasRecentes(semana, 500), Date.now()));
+      if (aba === "agente") {
+        const cs = await loja.conversasRecentes(new Date(Date.now() - 30 * 864e5).toISOString(), 300);
+        const duvidas = [...new Set(cs.flatMap((c) => c.falas.filter((f) => f.duvida).map((f) => f.texto)))].slice(0, 20);
+        const cfg = await loja.config();
+        return res.status(200).json({ treino: cfg.treino || "", preco: cfg.preco, duvidas });
+      }
       const hoje = new Date(Date.now() - 18 * 36e5).toISOString();
       const [config, recentes, abertos, zap] = await Promise.all([loja.config(), loja.pedidosDesde(hoje), loja.pedidosAbertos(), getEvolutionState(INSTANCIA)]);
       const ids = new Set(abertos.map((p) => p.id));
@@ -4761,6 +4815,20 @@ async function handler22(req, res) {
         const n = Math.floor(Number(b.valor));
         if (!(n >= 0 && n <= 500)) return res.status(400).json({ error: "Quantidade inv\xE1lida." });
         return res.status(200).json(await ajustar({ estoque: n }));
+      }
+      case "treino": {
+        const preco = Number(b.preco);
+        if (!(preco >= 1 && preco <= 500)) return res.status(400).json({ error: "Pre\xE7o inv\xE1lido." });
+        await ajustar({ treino: String(b.treino || "").slice(0, 2e3), preco });
+        return res.status(200).json({ ok: true });
+      }
+      case "simular": {
+        const t = String(b.texto || "").trim();
+        return t ? res.status(200).json({ resposta: await simular(t) }) : res.status(400).json({ error: "Escreve uma pergunta." });
+      }
+      case "assumir": {
+        const c = await assumir(String(b.id || ""), b.valor === true);
+        return c ? res.status(200).json({ ok: true }) : res.status(404).json({ error: "Conversa n\xE3o encontrada." });
       }
       case "visto":
         await marcarVisto();

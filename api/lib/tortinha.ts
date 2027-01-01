@@ -11,8 +11,8 @@ import { pushOwner, CANAL_TORTINHA } from './alert';
 
 export const INSTANCIA = (process.env.TORTINHA_INSTANCE || 'tortinha').trim();
 
-export interface Config { ligado: boolean; estoque: number; preco: number; pix: string; }
-export interface Fala { de: 'cliente' | 'jarvis' | 'dono'; texto: string; em: string; }
+export interface Config { ligado: boolean; estoque: number; preco: number; pix: string; treino?: string; }
+export interface Fala { de: 'cliente' | 'jarvis' | 'dono'; texto: string; em: string; duvida?: boolean; }
 export interface Conversa {
   id: string; // telefone, ou o identificador @lid quando o WhatsApp esconde o número
   nome: string;
@@ -56,8 +56,8 @@ export const loja = {
   async gravarConversa(c: Conversa): Promise<void> {
     ok(await supabase().from('tortinha_conversas').upsert(c, { onConflict: 'id' }), 'gravarConversa');
   },
-  async conversasRecentes(desde: string): Promise<Conversa[]> {
-    return (ok(await supabase().from('tortinha_conversas').select('*').gte('atualizado_em', desde).order('atualizado_em', { ascending: false }).limit(50), 'recentes') || []) as any;
+  async conversasRecentes(desde: string, limite = 50): Promise<Conversa[]> {
+    return (ok(await supabase().from('tortinha_conversas').select('*').gte('atualizado_em', desde).order('atualizado_em', { ascending: false }).limit(limite), 'recentes') || []) as any;
   },
   async pedidosAbertos(): Promise<Pedido[]> {
     return (ok(await supabase().from('tortinha_pedidos').select('*').in('status', ['confirmado', 'saiu']).order('criado_em'), 'abertos') || []) as any;
@@ -332,7 +332,9 @@ FATOS (só existe isto; não invente mais nada)
 - Pagamento na entrega, no Pix ou em dinheiro.
 - Leva abacate, leite condensado, creme de leite, bolacha, manteiga e limão. Ou seja: TEM leite e trigo. Com alergia ou intolerância a isso, diga claro que tem e que é melhor não comer.
 - Comprovante de Pix: não comente nem agradeça, responda só o resto da conversa. Se a pessoa PERGUNTAR se o Pix chegou, diga que vai confirmar e marque chamar_dono. NUNCA diga que o pagamento caiu.
-- Diabetes e outras dúvidas de saúde, retirada no local, pedido para outro dia ou outra cidade: você não sabe. Diga que vai confirmar e marque chamar_dono.
+- Diabetes e outras dúvidas de saúde, retirada no local, pedido para outro dia ou outra cidade, e o que não estiver aqui: você não sabe, a não ser que o dono tenha ensinado abaixo. Diga que vai confirmar e marque chamar_dono.
+${cfg.treino?.trim() ? `
+- O DONO ENSINOU (vale como fato; preço, prazo e potes continuam os de cima):\n${cfg.treino.trim().slice(0, 2000)}` : ''}
 
 COMO FALAR
 - Igual gente no zap: curtinho (até 20 palavras), simpático, simples, do jeito baiano sem exagero. No máximo um emoji. Uma pergunta por vez. Sem lista e sem textão.
@@ -482,6 +484,8 @@ async function responderUma(id: string): Promise<void> {
     return salvar(c);
   }
 
+  // Pergunta que só o dono resolve: fica marcada para ele ensinar no painel.
+  if (r.chamar_dono) { const q = [...c.falas].reverse().find(f => f.de === 'cliente' && !f.texto.startsWith('[')); if (q) q.duvida = true; }
   await dizer(c, r.resposta);
   await salvar(c);
   if (r.chamar_dono || (r.fechar && aberto)) await mundo.avisar('Precisa de tu', 'O cliente da tortinha pediu algo que só tu resolve. Abre o WhatsApp.');
@@ -544,6 +548,45 @@ export async function ajustar(patch: Partial<Config>): Promise<Config> {
     await loja.gravarConfig(c);
     return c;
   });
+}
+
+// O dono assume a conversa (Jarvis calado) ou devolve.
+export async function assumir(id: string, dono: boolean): Promise<Conversa | null> {
+  const c = await loja.conversa(id);
+  if (!c) return null;
+  c.calado_ate = dono ? new Date(mundo.agora() + 12 * 3600_000).toISOString() : null;
+  await loja.gravarConversa(c);
+  if (!dono && esperaResposta(c)) agendar(id, 5000);
+  return c;
+}
+
+// Mostra o que ele responderia, sem mandar nada para ninguém.
+export async function simular(texto: string): Promise<string> {
+  const cfg = await loja.config();
+  const em = new Date(mundo.agora()).toISOString();
+  const c: Conversa = { id: 'teste', nome: '', falas: [{ de: 'cliente', texto: texto.slice(0, 500), em }], qtd: 0, endereco: '', lat: null, lng: null, pagamento: '', comprovante: '', calado_ate: null, atualizado_em: em };
+  const min = prazo(await loja.pedidosAbertos(), mundo.agora());
+  const bruto = await mundo.ia(montarPrompt(c, { ...cfg, estoque: cfg.estoque || 1 }, min)).catch(() => null);
+  const r = bruto ? lerJson(bruto) : null;
+  if (!r) return `(IA fora do ar) ${semIa(c, cfg).resposta}`;
+  const p = problema(r.resposta, cfg.preco, min);
+  return p ? `(barrada: ${p}) ${r.resposta}` : r.resposta;
+}
+
+export function numeros(pedidos: Pedido[], conversas: Conversa[], agora: number) {
+  const dia = (x: string | number) => new Date(new Date(x).getTime() - 3 * 3600_000).toISOString().slice(0, 10); // Bahia, sem horário de verão
+  const bons = pedidos.filter(p => p.status !== 'cancelado');
+  const dias = Array.from({ length: 7 }, (_, i) => dia(agora - (6 - i) * 86400_000)).map(d => {
+    const doDia = bons.filter(p => dia(p.criado_em) === d);
+    return { dia: d, potes: doDia.reduce((s, p) => s + p.qtd, 0), total: doDia.reduce((s, p) => s + Number(p.total), 0) };
+  });
+  const semana = bons.filter(p => dia(p.criado_em) >= dias[0].dia);
+  const clientes = conversas.filter(c => c.falas[0] && dia(c.atualizado_em) >= dias[0].dia);
+  const compraram = new Set(semana.map(p => p.conversa)).size;
+  const horas = new Map<number, number>();
+  for (const p of semana) { const h = new Date(new Date(p.criado_em).getTime() - 3 * 3600_000).getUTCHours(); horas.set(h, (horas.get(h) || 0) + p.qtd); }
+  const pico = [...horas].sort((a, b) => b[1] - a[1])[0];
+  return { dias, potes: semana.reduce((s, p) => s + p.qtd, 0), total: semana.reduce((s, p) => s + Number(p.total), 0), pedidos: semana.length, clientes: clientes.length, compraram, cancelados: pedidos.filter(p => p.status === 'cancelado' && dia(p.criado_em) >= dias[0].dia).length, pico: pico ? pico[0] : null };
 }
 
 // O servidor reiniciou: retoma quem ficou sem resposta nas últimas 2 h e alarmes não vistos.
