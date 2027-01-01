@@ -11,7 +11,7 @@ const { default: pairing } = await import('../api/_handlers/pairing');
 const { montarPrompt, mundo } = await import('../api/lib/tortinha');
 mundo.esperaMs = () => 9e6; mundo.avisar = async () => true;
 const res = () => { const r: any = { code: 0, setHeader() {}, status(c: number) { r.code = c; return r; }, json(b: any) { r.body = b; return r; }, end() { return r; } }; return r; };
-const chega = async (instance: string, texto: string, id: string) => { urls.length = 0; await webhook({ method: 'POST', url: '/api/evolution/webhook?token=t', body: { event: 'messages.upsert', instance, data: { key: { id, remoteJid: '5574999990001@s.whatsapp.net', fromMe: false }, pushName: 'Ana', message: { conversation: texto } } } }, res()); return urls.filter(u => u.includes('/rest/v1/') ).map(u => u.split('/rest/v1/')[1].split('?')[0]); };
+const chega = async (instance: string, texto: string, id: string, sender?: string) => { urls.length = 0; await webhook({ method: 'POST', url: '/api/evolution/webhook?token=t', body: { event: 'messages.upsert', instance, sender, data: { key: { id, remoteJid: '5574999990001@s.whatsapp.net', fromMe: false }, pushName: 'Ana', message: { conversation: texto } } } }, res()); return urls.filter(u => u.includes('/rest/v1/') ).map(u => u.split('/rest/v1/')[1].split('?')[0]); };
 
 test('mensagem da tortinha só toca nas tabelas da tortinha', async () => {
   const t = await chega('tortinha', 'Quero uma tortinha!', 'a');
@@ -31,4 +31,17 @@ test('prompts separados', () => {
 });
 test('painel da Girofy recusa o número da tortinha', async () => {
   for (const n of ['5574981017188', '557481017188']) { const r = res(); await pairing({ method: 'POST', body: { action: 'request_code', phoneNumber: n } }, r); assert.equal(r.code, 409); }
+});
+test('chip errado conectado: nenhuma conversa entra', async () => {
+  assert.deepEqual(await chega('prospectfy', 'oi', 'd', '557481017188@s.whatsapp.net'), []);
+  assert.deepEqual(await chega('tortinha', 'Quero uma tortinha!', 'e', '557488126578@s.whatsapp.net'), []);
+  assert.deepEqual(await chega('prospectfy', 'oi', 'f', '5511977770000@s.whatsapp.net'), []);
+});
+test('chip certo, com ou sem o 9: entra', async () => {
+  assert.ok((await chega('tortinha', 'Quero uma tortinha!', 'g', '557481017188@s.whatsapp.net')).includes('tortinha_conversas'));
+  assert.ok((await chega('prospectfy', 'oi', 'h', '5574988126578:12@s.whatsapp.net')).includes('contacts'));
+});
+test('cada painel recusa o número do outro', async () => {
+  const r = res(); await pairing({ method: 'POST', body: { action: 'request_code', phoneNumber: '5511977770000' } }, r); assert.equal(r.code, 409);
+  const { default: tort } = await import('../api/_handlers/tortinha'); const q = res(); await tort({ method: 'POST', body: { acao: 'conectar', numero: '557488126578' } }, q); assert.equal(q.code, 409);
 });

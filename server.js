@@ -1830,12 +1830,12 @@ var CONFIRM_MIN = 10;
 var MAX_TURNS = 8;
 var ownerTurns = [];
 function isOwner(phone) {
-  const chave = (p) => {
+  const chave2 = (p) => {
     let d = p.split("@")[0].replace(/\D/g, "");
     if (d.length === 10 || d.length === 11) d = `55${d}`;
     return d.length === 13 && d[4] === "9" ? d.slice(0, 4) + d.slice(5) : d;
   };
-  return chave(phone) === chave(OWNER_PHONE);
+  return chave2(phone) === chave2(OWNER_PHONE);
 }
 var norm = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
 var YES = /^(sim|s|pode|confirma|confirmo|isso|bora|manda|vai|claro|ok|beleza|pode mandar)\b/;
@@ -2729,6 +2729,19 @@ async function handler8(req, res) {
   }
 }
 
+// api/lib/chips.ts
+var CHIP_GIROFY = (process.env.GIROFY_PHONE || "557488126578").replace(/\D/g, "");
+var CHIP_TORTINHA = (process.env.TORTINHA_PHONE || "557481017188").replace(/\D/g, "");
+var chave = (n) => {
+  const d = n.split("@")[0].split(":")[0].replace(/\D/g, "");
+  return d.slice(0, 4) + d.slice(-8);
+};
+var mesmoChip = (a, b) => chave(a) === chave(b);
+function chipErrado(sender, esperado) {
+  const s = String(sender || "");
+  return /^\d{10,15}(:\d+)?@s\.whatsapp\.net$/.test(s) && !mesmoChip(s, esperado);
+}
+
 // api/_handlers/pairing.ts
 function exactPhone(raw) {
   let d = String(raw || "").replace(/\D/g, "");
@@ -2764,8 +2777,8 @@ async function handler9(req, res) {
       if (action === "request_code") {
         const rawPhone = phoneNumber || config.directPairingPhone || "557488126578";
         const cleanPhone2 = exactPhone(rawPhone);
-        if (cleanPhone2.slice(-8) === (process.env.TORTINHA_PHONE || "5574981017188").slice(-8)) {
-          return res.status(409).json({ error: "Esse n\xFAmero \xE9 o da tortinha. Conecte ele em /tortinha/." });
+        if (!mesmoChip(cleanPhone2, CHIP_GIROFY)) {
+          return res.status(409).json({ error: mesmoChip(cleanPhone2, CHIP_TORTINHA) ? "Esse n\xFAmero \xE9 o da tortinha. Conecte ele em /tortinha/." : "Este painel s\xF3 aceita o n\xFAmero da Girofy." });
         }
         const evolutionUrl = body2.evolutionUrl || process.env.EVOLUTION_URL || "";
         const evolutionKey = body2.evolutionKey || process.env.EVOLUTION_API_KEY || "";
@@ -3671,7 +3684,12 @@ async function handler11(req, res) {
   res.status(200).json({ ok: true });
   const event = String(body2.event || "").toLowerCase().replace(/_/g, ".");
   if (event !== "messages.upsert") return;
-  const tratar = body2.instance === INSTANCIA ? receber : handleUpsert;
+  const ehTortinha = body2.instance === INSTANCIA;
+  const tratar = ehTortinha ? receber : handleUpsert;
+  if (chipErrado(body2.sender, ehTortinha ? CHIP_TORTINHA : CHIP_GIROFY)) {
+    console.error(`[Evolution Webhook] chip errado conectado em "${body2.instance}": mensagem ignorada.`);
+    return;
+  }
   const items = Array.isArray(body2.data) ? body2.data : [body2.data];
   for (const item of items) {
     try {
@@ -4663,6 +4681,7 @@ async function handler22(req, res) {
       case "conectar": {
         const n = String(b.numero || "").replace(/\D/g, "");
         if (!/^55\d{10,11}$/.test(n)) return res.status(400).json({ error: "N\xFAmero inv\xE1lido. Use 55 + DDD + n\xFAmero." });
+        if (!mesmoChip(n, CHIP_TORTINHA)) return res.status(409).json({ error: "Este painel s\xF3 aceita o n\xFAmero do an\xFAncio da tortinha." });
         return res.status(200).json({ codigo: await conectar(n) });
       }
       case "testar-alarme":

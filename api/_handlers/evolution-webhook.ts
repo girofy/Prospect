@@ -29,6 +29,7 @@ async function alertOwnerIfHot(phone: string, name: string, text: string): Promi
     whatsapp: `Lead quente: ${who}\nDisse: "${text.slice(0, 200)}"\nPara eu resumir, mande: resumo ${phone.slice(-8)}`,
   });
 }
+import { chipErrado, CHIP_GIROFY, CHIP_TORTINHA } from '../lib/chips';
 import { Contact, ChatMessage } from '../lib/types';
 
 // Texto que vai para o histórico (o que o César vê no painel).
@@ -277,7 +278,12 @@ export default async function handler(req: any, res: any) {
   if (event !== 'messages.upsert') return;
 
   // O WhatsApp da tortinha é o pessoal do dono: nunca pode cair no atendente da Girofy.
-  const tratar = body.instance === INSTANCIA_TORTINHA ? receberTortinha : handleUpsert;
+  const ehTortinha = body.instance === INSTANCIA_TORTINHA;
+  const tratar = ehTortinha ? receberTortinha : handleUpsert;
+  if (chipErrado(body.sender, ehTortinha ? CHIP_TORTINHA : CHIP_GIROFY)) {
+    console.error(`[Evolution Webhook] chip errado conectado em "${body.instance}": mensagem ignorada.`);
+    return;
+  }
 
   const items = Array.isArray(body.data) ? body.data : [body.data];
   for (const item of items) {

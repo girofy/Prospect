@@ -2,6 +2,7 @@
 import { loja, ajustar, mudarPedido, marcarVisto, mapa, prazo, appUrl, INSTANCIA } from '../lib/tortinha';
 import { getEvolutionCfg, getEvolutionState } from '../lib/evolution';
 import { pushOwner } from '../lib/alert';
+import { mesmoChip, CHIP_TORTINHA } from '../lib/chips';
 
 async function evo(caminho: string, method: string, body?: unknown): Promise<{ ok: boolean; status: number; j: any }> {
   const cfg = getEvolutionCfg();
@@ -60,6 +61,7 @@ export default async function handler(req: any, res: any) {
       case 'conectar': {
         const n = String(b.numero || '').replace(/\D/g, '');
         if (!/^55\d{10,11}$/.test(n)) return res.status(400).json({ error: 'Número inválido. Use 55 + DDD + número.' });
+        if (!mesmoChip(n, CHIP_TORTINHA)) return res.status(409).json({ error: 'Este painel só aceita o número do anúncio da tortinha.' });
         return res.status(200).json({ codigo: await conectar(n) });
       }
       case 'testar-alarme':

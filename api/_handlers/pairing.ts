@@ -1,5 +1,6 @@
 import { db } from '../lib/db';
 import { getEvolutionState } from '../lib/evolution';
+import { mesmoChip, CHIP_GIROFY, CHIP_TORTINHA } from '../lib/chips';
 // Pareamento usa o número EXATO como o WhatsApp registrou (ex.: 557488126578).
 // Não aplica a normalização de 9º dígito: ela serve só para casar contatos, não para o número da conta.
 function exactPhone(raw: string): string {
@@ -43,9 +44,9 @@ export default async function handler(req: any, res: any) {
       if (action === 'request_code') {
         const rawPhone = phoneNumber || config.directPairingPhone || '557488126578';
         const cleanPhone = exactPhone(rawPhone);
-        // O WhatsApp da tortinha (pessoal do dono) nunca conecta aqui: senão o atendente da Girofy responderia os clientes dela.
-        if (cleanPhone.slice(-8) === (process.env.TORTINHA_PHONE || '5574981017188').slice(-8)) {
-          return res.status(409).json({ error: 'Esse número é o da tortinha. Conecte ele em /tortinha/.' });
+        // Este painel só aceita o chip da Girofy: conversa de outro número nunca aparece aqui.
+        if (!mesmoChip(cleanPhone, CHIP_GIROFY)) {
+          return res.status(409).json({ error: mesmoChip(cleanPhone, CHIP_TORTINHA) ? 'Esse número é o da tortinha. Conecte ele em /tortinha/.' : 'Este painel só aceita o número da Girofy.' });
         }
         // Credenciais da Evolution: o servidor usa as próprias variáveis (o navegador não guarda a chave).
         const evolutionUrl = body.evolutionUrl || process.env.EVOLUTION_URL || '';
