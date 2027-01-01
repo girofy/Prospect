@@ -40,7 +40,9 @@ const le=(k,p)=>{try{return JSON.parse(localStorage.getItem(k))??p}catch{return 
 // Sem internet: mostra o último estado salvo e guarda os toques de "Saí" e "Entregue" para enviar depois.
 const aplica=(d,q)=>{for(const x of q){const p=d.pedidos.find(y=>y.id===x.id);if(p)p.status=x.status}return d};
 function aviso(off){const n=le('tort_fila',[]).length,h=le('tort_hora','');$('rede').hidden=!off;$('rede').textContent=off?`Sem conexão com o servidor.${h?` Mostrando o que tinha às ${h}.`:''}${n?` ${n} toque${n>1?'s':''} esperando para enviar.`:''}`:''}
-async function esvaziar(){for(let q=le('tort_fila',[]);q.length;q=le('tort_fila',[])){try{await api(q[0])}catch(e){if(e.rede||e.sessao)throw e}grava('tort_fila',le('tort_fila',[]).slice(1))}}
+let enviando=null;
+function esvaziar(){return enviando||=(async()=>{for(let q=le('tort_fila',[]);q.length;q=le('tort_fila',[])){const x=q[0];try{await api(x)}catch(e){if(e.rede||e.sessao)throw e}
+ grava('tort_fila',le('tort_fila',[]).filter(y=>!(y.id===x.id&&y.status===x.status&&y.em===x.em)))}})().finally(()=>{enviando=null})}
 async function api(body){const r=await fetch('/api/tortinha',{method:body?'POST':'GET',headers:{Authorization:'Bearer '+tk,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(body?60000:20000)}).catch(()=>{throw Object.assign(new Error('Sem conexão com o servidor.'),{rede:true})});
  if(r.status>=502)throw Object.assign(new Error('O servidor ainda está ligando.'),{rede:true});
  if(r.status===401){$('app').hidden=true;$('entrar').hidden=false;throw Object.assign(new Error('Entra com a senha.'),{sessao:true})}
