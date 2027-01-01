@@ -3437,7 +3437,7 @@ async function alarme(p, vez = 1) {
     void alarme(p, vez + 1);
   }, 6e4).unref?.();
 }
-async function mudarPedido(id, status) {
+async function mudarPedido(id, status, em) {
   return emFila(async () => {
     const p = await loja.pedido(id);
     if (!p || p.status === status || p.status === "entregue" || p.status === "cancelado") return p;
@@ -3445,7 +3445,9 @@ async function mudarPedido(id, status) {
       const cfg = await loja.config();
       await loja.gravarConfig({ ...cfg, estoque: cfg.estoque + p.qtd });
     }
-    const novo = { ...p, status, visto: true, saiu_em: status === "saiu" ? new Date(mundo.agora()).toISOString() : p.saiu_em };
+    const t = Date.parse(em || ""), agora = mundo.agora();
+    const quando = t <= agora && t >= Date.parse(p.criado_em) ? t : agora;
+    const novo = { ...p, status, visto: true, saiu_em: status === "saiu" ? new Date(quando).toISOString() : p.saiu_em };
     await loja.gravarPedido(novo);
     return novo;
   });
@@ -4675,7 +4677,7 @@ async function handler22(req, res) {
         return res.status(200).json({ ok: true });
       case "pedido": {
         if (!["saiu", "entregue", "cancelado"].includes(b.status)) return res.status(400).json({ error: "Status inv\xE1lido." });
-        const p = await mudarPedido(String(b.id || ""), b.status);
+        const p = await mudarPedido(String(b.id || ""), b.status, String(b.em || ""));
         return p ? res.status(200).json(p) : res.status(404).json({ error: "Pedido n\xE3o encontrado." });
       }
       case "conectar": {
@@ -4855,6 +4857,7 @@ var MIME_TYPES = {
   ".mjs": "application/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".json": "application/json; charset=utf-8",
+  ".webmanifest": "application/manifest+json; charset=utf-8",
   ".png": "image/png",
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",

@@ -441,7 +441,7 @@ async function alarme(p: Pedido, vez = 1): Promise<void> {
   if (vez < 10) setTimeout(() => { void alarme(p, vez + 1); }, 60_000).unref?.();
 }
 
-export async function mudarPedido(id: string, status: StatusPedido): Promise<Pedido | null> {
+export async function mudarPedido(id: string, status: StatusPedido, em?: string): Promise<Pedido | null> {
   return emFila(async () => {
     const p = await loja.pedido(id);
     if (!p || p.status === status || p.status === 'entregue' || p.status === 'cancelado') return p;
@@ -449,7 +449,10 @@ export async function mudarPedido(id: string, status: StatusPedido): Promise<Ped
       const cfg = await loja.config();
       await loja.gravarConfig({ ...cfg, estoque: cfg.estoque + p.qtd });
     }
-    const novo = { ...p, status, visto: true, saiu_em: status === 'saiu' ? new Date(mundo.agora()).toISOString() : p.saiu_em };
+    // Toque feito sem internet chega depois: vale a hora do toque, se for plausível.
+    const t = Date.parse(em || ''), agora = mundo.agora();
+    const quando = t <= agora && t >= Date.parse(p.criado_em) ? t : agora;
+    const novo = { ...p, status, visto: true, saiu_em: status === 'saiu' ? new Date(quando).toISOString() : p.saiu_em };
     await loja.gravarPedido(novo);
     return novo;
   });
