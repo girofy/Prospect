@@ -4,12 +4,14 @@ import { foraDoExpediente } from './expediente';
 // Aviso para o dono que NÃO depende só do WhatsApp: vai também para um push no celular (ntfy.sh).
 // Configuração: env NTFY_TOPIC (um nome secreto). O conteúdo é mínimo de propósito: sem telefone e sem texto de conversa.
 const TOPIC = (process.env.NTFY_TOPIC || '').trim();
+// Canal próprio da tortinha, separado dos avisos da Girofy. O nome é secreto: só aparece no painel, com login.
+export const CANAL_TORTINHA = TOPIC ? `${TOPIC.slice(0, 50)}-tortinha` : '';
 const OWNER = (process.env.OWNER_PHONE || '5574981017188').replace(/\D/g, '');
 
-export async function pushOwner(title: string, text: string, urgent = false, extra: { max?: boolean; clique?: string } = {}): Promise<boolean> {
+export async function pushOwner(title: string, text: string, urgent = false, extra: { max?: boolean; clique?: string; canal?: string } = {}): Promise<boolean> {
   if (!TOPIC) return false;
   try {
-    const res = await fetch(`https://ntfy.sh/${encodeURIComponent(TOPIC)}`, {
+    const res = await fetch(`https://ntfy.sh/${encodeURIComponent(extra.canal || TOPIC)}`, {
       method: 'POST',
       headers: { Title: encodeURIComponent(title).slice(0, 200), Priority: extra.max ? '5' : urgent ? '4' : '3', Tags: urgent ? 'rotating_light' : 'bell', ...(extra.clique ? { Click: extra.clique } : {}) },
       body: text.slice(0, 400),

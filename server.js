@@ -1347,11 +1347,12 @@ function startCatchup() {
 
 // api/lib/alert.ts
 var TOPIC = (process.env.NTFY_TOPIC || "").trim();
+var CANAL_TORTINHA = TOPIC ? `${TOPIC.slice(0, 50)}-tortinha` : "";
 var OWNER = (process.env.OWNER_PHONE || "5574981017188").replace(/\D/g, "");
 async function pushOwner(title, text, urgent = false, extra = {}) {
   if (!TOPIC) return false;
   try {
-    const res = await fetch(`https://ntfy.sh/${encodeURIComponent(TOPIC)}`, {
+    const res = await fetch(`https://ntfy.sh/${encodeURIComponent(extra.canal || TOPIC)}`, {
       method: "POST",
       headers: { Title: encodeURIComponent(title).slice(0, 200), Priority: extra.max ? "5" : urgent ? "4" : "3", Tags: urgent ? "rotating_light" : "bell", ...extra.clique ? { Click: extra.clique } : {} },
       body: text.slice(0, 400),
@@ -3126,7 +3127,7 @@ function lerFoto(bruto) {
 var resumoComprovante = (f) => [f.valor ? `R$ ${f.valor.toFixed(2).replace(".", ",")}` : "valor ileg\xEDvel", f.recebedor && `para ${f.recebedor}`, f.data, f.codigo.length >= 10 && `ID ${f.codigo}`].filter(Boolean).join(", ");
 var mundo = {
   enviar: (id, texto, digitando) => sendEvolutionText(id, texto, digitando, INSTANCIA),
-  avisar: (titulo, texto) => pushOwner(titulo, texto, true, { max: true, clique: linkPainel() }),
+  avisar: (titulo, texto) => pushOwner(titulo, texto, true, { max: true, clique: linkPainel(), canal: CANAL_TORTINHA }),
   ia: (prompt) => completarTexto(prompt),
   ouvir: async (key, message) => {
     const m = await fetchEvolutionMedia(key, message, INSTANCIA);
@@ -4745,6 +4746,7 @@ async function handler22(req, res) {
         config,
         pedidos,
         zap,
+        canal: CANAL_TORTINHA,
         prazo: prazo(abertos, Date.now()),
         vendidas: vendidos.reduce((s, p) => s + p.qtd, 0),
         total: vendidos.reduce((s, p) => s + p.total, 0)
@@ -4775,7 +4777,7 @@ async function handler22(req, res) {
         return res.status(200).json({ codigo: await conectar(n) });
       }
       case "testar-alarme":
-        return res.status(200).json({ ok: await pushOwner("TESTE: pedido novo", "Se tocou alto, o alarme est\xE1 pronto.", true, { max: true }) });
+        return res.status(200).json({ ok: await pushOwner("TESTE: pedido novo", "Se tocou alto, o alarme est\xE1 pronto.", true, { max: true, canal: CANAL_TORTINHA }) });
       default:
         return res.status(400).json({ error: "A\xE7\xE3o inv\xE1lida." });
     }
