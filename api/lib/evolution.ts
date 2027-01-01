@@ -20,7 +20,8 @@ export function getEvolutionCfg(): EvolutionCfg | null {
 export async function sendEvolutionText(
   phone: string,
   text: string,
-  delayMs = 3000
+  delayMs = 3000,
+  instance?: string
 ): Promise<{ success: boolean; messageId?: string; error?: string }> {
   const cfg = getEvolutionCfg();
   if (!cfg) {
@@ -33,7 +34,7 @@ export async function sendEvolutionText(
     const contato = await db.getContactByPhone(phone.split('@')[0]);
     if (contato?.optOutDetected) return { success: false, error: 'Este contato pediu para não receber mensagens.' };
 
-    const res = await fetch(`${cfg.url}/message/sendText/${encodeURIComponent(cfg.instance)}`, {
+    const res = await fetch(`${cfg.url}/message/sendText/${encodeURIComponent(instance || cfg.instance)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', apikey: cfg.apiKey },
       body: JSON.stringify({ number: phone, text, delay: delayMs, linkPreview: false }),
@@ -49,13 +50,13 @@ export async function sendEvolutionText(
 }
 
 // Estado real da conexão do WhatsApp na Evolution ('open' = conectado). Nunca lança erro.
-export async function getEvolutionState(): Promise<'open' | 'connecting' | 'close' | 'unknown'> {
+export async function getEvolutionState(instance?: string): Promise<'open' | 'connecting' | 'close' | 'unknown'> {
   const cfg = getEvolutionCfg();
   if (!cfg) return 'unknown';
   try {
     const ctrl = new AbortController();
     const t = setTimeout(() => ctrl.abort(), 5000);
-    const res = await fetch(`${cfg.url}/instance/connectionState/${encodeURIComponent(cfg.instance)}`, { headers: { apikey: cfg.apiKey }, signal: ctrl.signal });
+    const res = await fetch(`${cfg.url}/instance/connectionState/${encodeURIComponent(instance || cfg.instance)}`, { headers: { apikey: cfg.apiKey }, signal: ctrl.signal });
     clearTimeout(t);
     if (!res.ok) return 'unknown';
     const j: any = await res.json();
@@ -70,12 +71,13 @@ export async function getEvolutionState(): Promise<'open' | 'connecting' | 'clos
 // Endpoint: POST /chat/getBase64FromMediaMessage/{instance} (Evolution v2).
 export async function fetchEvolutionMedia(
   messageKey: { id: string; remoteJid: string; fromMe: boolean },
-  message: any
+  message: any,
+  instance?: string
 ): Promise<{ mimeType: string; data: string } | null> {
   const cfg = getEvolutionCfg();
   if (!cfg) return null;
   try {
-    const res = await fetch(`${cfg.url}/chat/getBase64FromMediaMessage/${encodeURIComponent(cfg.instance)}`, {
+    const res = await fetch(`${cfg.url}/chat/getBase64FromMediaMessage/${encodeURIComponent(instance || cfg.instance)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', apikey: cfg.apiKey },
       body: JSON.stringify({ message: { key: messageKey, message }, convertToMp4: false }),

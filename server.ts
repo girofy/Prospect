@@ -12,6 +12,7 @@ import { startBackup } from './api/lib/backup';
 import { startConnectionWatch } from './api/lib/alert';
 import { getEvolutionState } from './api/lib/evolution';
 import { startLearning } from './api/lib/learning';
+import { iniciarTortinha } from './api/lib/tortinha';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -179,5 +180,6 @@ server.listen(PORT, () => {
   startLearning();
   startBackup();
   startRetomada();
+  void iniciarTortinha();
   startConnectionWatch(async () => getEvolutionState());
 });

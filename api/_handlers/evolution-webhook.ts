@@ -12,6 +12,7 @@ import { AUTO_RE, isClosing } from '../lib/campaigns';
 import { sendLeadReply } from '../lib/bubbles';
 import { isOwner, handleOwnerMessage, OWNER_PHONE } from '../lib/owner';
 import { alertOwner } from '../lib/alert';
+import { receber as receberTortinha, INSTANCIA as INSTANCIA_TORTINHA } from '../lib/tortinha';
 
 // Aviso para o dono quando um lead mostra interesse de compra (no máximo um aviso a cada 30 min por contato).
 const HOT_RE = /(quanto (custa|fica|sai|e|é)|pre[cç]o|valor|pr[eé]via|or[cç]amento|quero (fechar|contratar|comprar)|fechar (o )?neg[oó]cio|contratar)/i;
@@ -275,10 +276,13 @@ export default async function handler(req: any, res: any) {
   const event = String(body.event || '').toLowerCase().replace(/_/g, '.');
   if (event !== 'messages.upsert') return;
 
+  // O WhatsApp da tortinha é o pessoal do dono: nunca pode cair no atendente da Girofy.
+  const tratar = body.instance === INSTANCIA_TORTINHA ? receberTortinha : handleUpsert;
+
   const items = Array.isArray(body.data) ? body.data : [body.data];
   for (const item of items) {
     try {
-      await handleUpsert(item);
+      await tratar(item);
     } catch (err) {
       console.error('[Evolution Webhook] erro ao processar mensagem:', err);
     }
