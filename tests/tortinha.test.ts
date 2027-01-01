@@ -2,6 +2,7 @@ import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { loja, mundo, receber, responder, mudarPedido, prazo, problema, mapa, type Config, type Conversa, type Pedido } from '../api/lib/tortinha';
 
+let sabidos = new Set<string>();
 let cfg: Config, conv: Map<string, Conversa>, ped: Map<string, Pedido>, vistos: Set<string>, saida: string[], avisos: string[], ia: any[], t: number, n = 0;
 const clone = <T,>(x: T): T => structuredClone(x);
 Object.assign(loja, {
@@ -10,6 +11,7 @@ Object.assign(loja, {
   conversasRecentes: async () => [...conv.values()],
   pedidosAbertos: async () => clone([...ped.values()].filter(p => p.status === 'confirmado' || p.status === 'saiu')),
   pedidosDesde: async () => [...ped.values()], pedido: async (id: string) => clone(ped.get(id) || null), gravarPedido: async (p: Pedido) => { ped.set(p.id, clone(p)); },
+  conhecido: async (i: string[]) => i.some(x => sabidos.has(x)), marcarConhecido: async (i: string[]) => { i.forEach(x => sabidos.add(x)); },
   primeiraVez: async (id: string) => !vistos.has(id) && !!vistos.add(id),
 });
 Object.assign(mundo, {
@@ -17,7 +19,7 @@ Object.assign(mundo, {
   ia: async () => { const r = ia.shift(); return r ? JSON.stringify({ qtd: 0, endereco: '', pagamento: '', fechar: false, cancelar: false, chamar_dono: false, ...r }) : null; },
   esperaMs: () => 2_000_000, agora: () => (t += 1000),
 });
-beforeEach(() => { cfg = { ligado: true, estoque: 7, preco: 10, pix: '' }; conv = new Map(); ped = new Map(); vistos = new Set(); saida = []; avisos = []; ia = []; t = Date.parse('2027-01-01T11:00:00Z'); });
+beforeEach(() => { cfg = { ligado: true, estoque: 7, preco: 10, pix: '' }; sabidos = new Set(); conv = new Map(); ped = new Map(); vistos = new Set(); saida = []; avisos = []; ia = []; t = Date.parse('2027-01-01T11:00:00Z'); });
 const A = '5574999990001', B = '5574999990002';
 const msg = (f: string, message: any, extra: any = {}) => receber({ key: { id: `m${n++}`, remoteJid: `${f}@s.whatsapp.net`, fromMe: false, ...extra }, pushName: 'Ana', message });
 const txt = (f: string, x: string, e?: any) => msg(f, { conversation: x }, e);
@@ -126,4 +128,37 @@ test('assumir cala e devolver volta; simular não envia', async () => {
 test('números: dia da Bahia, cancelado fora', async () => {
   await pedir(A, 2); await pedir(B, 1); await mudarPedido([...ped.keys()][1], 'cancelado'); const n = numeros([...ped.values()], [...conv.values()], t);
   assert.equal(n.potes, 2); assert.equal(n.total, 20); assert.equal(n.clientes, 2); assert.equal(n.compraram, 1); assert.equal(n.cancelados, 1); assert.equal(n.pico, 8); assert.equal(n.dias[6].potes, 2);
+});
+
+import { definirModo, enviarComoDono, totalDe } from '../api/lib/tortinha';
+const C = '5574999990003';
+test('quem já falava com o dono: assistente não responde, só sugere; dono envia', async () => {
+  sabidos.add(C); await txt(C, 'Quero uma tortinha!'); assert.equal(conv.get(C)!.modo, 'sugerir'); assert.ok(avisos.includes('Conhecido teu chamou'));
+  ia.push({ resposta: 'Oi! Quantas tu quer?', qtd: 2, fechar: true }); await responder(C); assert.equal(saida.length, 0); assert.equal(ped.size, 0); assert.equal(conv.get(C)!.sugestao, 'Oi! Quantas tu quer?');
+  await enviarComoDono(C, 'Oi, irmã!'); assert.deepEqual(saida, ['Oi, irmã!']); assert.equal(conv.get(C)!.falas.at(-1)!.de, 'dono'); assert.equal(conv.get(C)!.sugestao, '');
+});
+test('conversa pessoal vira conhecida sem guardar texto; depois do anúncio só sugere', async () => {
+  const D = '5574999990004'; await txt(D, 'e aí, mano'); assert.equal(conv.size, 0); assert.ok(sabidos.has(D)); await txt(D, 'Quero uma tortinha!'); assert.equal(conv.get(D)!.modo, 'sugerir');
+});
+test('dono escolhe: liberar com ou sem o 9, e ignorar', async () => {
+  const E9 = '5574988887777', E = '557488887777'; sabidos.add(E); await definirModo(E9, 'auto'); await txt(E, 'tem hoje?'); ia.push({ resposta: 'Tem sim! Quantas?' }); await responder(E); assert.equal(saida.length, 1);
+  await definirModo(E, 'off'); const n2 = conv.get(E)!.falas.length; await txt(E, 'Quero uma tortinha!'); assert.equal(conv.get(E)!.falas.length, n2);
+});
+test('Pix: chave vai exata, sozinha; IA não pode escrever chave', async () => {
+  cfg.pix = 'a@b.com'; cfg.pixNome = 'Júlio'; await txt(A, 'Quero uma tortinha!'); ia.push({ resposta: 'te mando', qtd: 2, mandar_pix: true }); await responder(A);
+  assert.match(saida[0], /R\$ 20, no nome de Júlio/); assert.equal(saida[1], 'a@b.com'); assert.match(saida[2], /localização/);
+  assert.ok(problema('a chave é x@y.com', 10, 20)); assert.ok(problema('pix 67996242000158', 10, 20));
+});
+test('6 por 50 só com divulgação', async () => {
+  cfg.troca = { min: 6, desconto: 10 }; assert.equal(totalDe(6, cfg, false), 60); assert.equal(totalDe(6, cfg, true), 50); assert.equal(totalDe(5, cfg, true), 50);
+  await txt(A, 'Quero uma tortinha!'); await msg(A, onde); ia.push({ resposta: 'ok', qtd: 6, fechar: true, troca: true }); await responder(A); const p = [...ped.values()][0]; assert.equal(p.total, 50); assert.equal(p.troca, true); assert.match(saida[0], /R\$ 50.*posta marcando/);
+});
+test('anúncio de outra empresa não aciona; o da tortinha no topo aciona', async () => {
+  const ad = (title: string) => ({ key: { id: `m${n++}`, remoteJid: '9@lid', fromMe: false }, message: { conversation: 'oi' }, contextInfo: { externalAdReply: { title, sourceType: 'ad', ctwaClid: 'x' } } });
+  await receber(ad('Curso de inglês')); assert.equal(conv.size, 0); sabidos.clear(); await receber({ ...ad('Tortinha de abacate por R$ 10'), key: { id: 'z1', remoteJid: '8@lid', fromMe: false } }); assert.equal(conv.get('8@lid')?.modo, 'auto');
+});
+
+test('falou R$ 50 ao fechar: cobra 50; "não sei" não é endereço', async () => {
+  cfg.troca = { min: 6, desconto: 10 }; await txt(A, 'Quero uma tortinha!'); ia.push({ resposta: 'Me diz a rua?', qtd: 1, endereco: 'Não sei' }); await responder(A); assert.equal(conv.get(A)!.endereco, '');
+  await msg(A, onde); ia.push({ resposta: 'Fechado, 6 por R$ 50 postando!', qtd: 6, fechar: true }); await responder(A); assert.equal([...ped.values()][0].total, 50);
 });

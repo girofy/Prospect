@@ -3062,7 +3062,11 @@ async function transcribeAudio(media) {
 
 // api/lib/tortinha.ts
 var INSTANCIA = (process.env.TORTINHA_INSTANCE || "tortinha").trim();
-var PADRAO = { ligado: false, estoque: 0, preco: 10, pix: "" };
+var PADRAO = { ligado: false, estoque: 0, preco: 10, pix: "", troca: { min: 6, desconto: 10 } };
+function novaConversa(id, nome, modo, em) {
+  return { id, nome, falas: [], qtd: 0, endereco: "", lat: null, lng: null, pagamento: "", comprovante: "", modo, fixo: false, sugestao: "", troca: false, calado_ate: null, atualizado_em: em };
+}
+var totalDe = (qtd, cfg, troca) => qtd * cfg.preco - (troca && cfg.troca && qtd >= cfg.troca.min ? cfg.troca.desconto : 0);
 function ok(r, onde) {
   if (r.error) throw new Error(`[Tortinha] ${onde}: ${r.error.message || r.error}`);
   return r.data;
@@ -3096,6 +3100,13 @@ var loja = {
   async gravarPedido(p) {
     ok(await supabase().from("tortinha_pedidos").upsert(p, { onConflict: "id" }), "gravarPedido");
   },
+  // Quem já falava com o dono antes (só o identificador, nenhum texto).
+  async conhecido(ids) {
+    return !!ok(await supabase().from("tortinha_conhecidos").select("id").in("id", ids).limit(1), "conhecido")?.length;
+  },
+  async marcarConhecido(ids) {
+    ok(await supabase().from("tortinha_conhecidos").upsert(ids.map((id) => ({ id })), { onConflict: "id", ignoreDuplicates: true }), "marcarConhecido");
+  },
   // true só na primeira vez que a mensagem aparece.
   async primeiraVez(msgId) {
     const r = ok(await supabase().from("processed_message_ids").upsert({ meta_message_id: `tort-${msgId}` }, { onConflict: "meta_message_id", ignoreDuplicates: true }).select(), "primeiraVez");
@@ -3127,7 +3138,7 @@ function lerFoto(bruto) {
 var resumoComprovante = (f) => [f.valor ? `R$ ${f.valor.toFixed(2).replace(".", ",")}` : "valor ileg\xEDvel", f.recebedor && `para ${f.recebedor}`, f.data, f.codigo.length >= 10 && `ID ${f.codigo}`].filter(Boolean).join(", ");
 var mundo = {
   enviar: (id, texto, digitando) => sendEvolutionText(id, texto, digitando, INSTANCIA),
-  avisar: (titulo, texto) => pushOwner(titulo, texto, true, { max: true, clique: linkPainel(), canal: CANAL_TORTINHA }),
+  avisar: (titulo, texto, alto = true) => pushOwner(titulo, texto, true, { max: alto, clique: linkPainel(), canal: CANAL_TORTINHA }),
   ia: (prompt) => completarTexto(prompt),
   ouvir: async (key, message) => {
     const m = await fetchEvolutionMedia(key, message, INSTANCIA);
@@ -3138,8 +3149,11 @@ var mundo = {
     if (!m || m.data.length > 11e6 || !/^(image\/|application\/pdf)/.test(m.mimeType)) return null;
     return lerMidia(PROMPT_FOTO, m);
   },
-  // Gente não responde na hora: 30 a 50 s depois da última mensagem do cliente.
-  esperaMs: () => 3e4 + Math.random() * 2e4,
+  // Gente não tem tempo fixo: quase sempre rápido, às vezes demora. Mensagem longa leva mais para ler.
+  esperaMs: (texto = "", primeira = false) => {
+    const entre = (a, b) => (a + Math.random() * (b - a)) * 1e3;
+    return (primeira ? entre(9, 24) : entre(3, 14)) + Math.min(8e3, texto.length * 50) + (Math.random() < 0.15 ? entre(8, 22) : 0);
+  },
   agora: () => Date.now()
 };
 function appUrl() {
@@ -3162,6 +3176,8 @@ function veioDoAnuncio(message, texto) {
   return partes.some((p) => {
     const c = p?.contextInfo;
     if (!c) return false;
+    const ad = c.externalAdReply;
+    if (ad && !/tortinha|abacate/i.test([ad.title, ad.body, ad.greetingMessageBody].join(" "))) return false;
     return !!(c.externalAdReply?.ctwaClid || c.externalAdReply?.sourceType === "ad" || c.ctwaSignals || c.conversionSource === "FB_Ads" || /^ctwa/i.test(String(c.entryPointConversionSource || "")));
   });
 }
@@ -3186,6 +3202,15 @@ function mapa(p) {
 }
 var textosEnviados = /* @__PURE__ */ new Map();
 var marca = (id, t) => `${id}|${t.replace(/\s+/g, " ").trim()}`;
+var avisado = /* @__PURE__ */ new Map();
+var semNove = (id) => id.replace(/^(55\d{2})9(\d{8})$/, "$1$2");
+var lembrados = /* @__PURE__ */ new Set();
+async function lembrar(ids) {
+  const novos = ids.filter((i) => !lembrados.has(i));
+  if (!novos.length) return;
+  await loja.marcarConhecido(novos);
+  for (const i of novos) lembrados.add(i);
+}
 async function receber(d) {
   const key = d?.key;
   const jid = String(key?.remoteJid || "");
@@ -3194,9 +3219,10 @@ async function receber(d) {
   const id = origem.endsWith("@lid") ? origem : origem.split("@")[0].split(":")[0];
   const m = d.message?.ephemeralMessage?.message || d.message || {};
   let texto = textoDe(m);
-  const conhecida = await loja.conversa(id);
+  const ids = [.../* @__PURE__ */ new Set([id, ...[jid, String(key.remoteJidAlt || "")].filter(Boolean).map((j) => j.endsWith("@lid") ? j : j.split("@")[0].split(":")[0])])];
+  const conhecida = await loja.conversa(id) || (semNove(id) !== id ? await loja.conversa(semNove(id)) : null);
   if (key.fromMe) {
-    if (!conhecida) return;
+    if (!conhecida) return lembrar(ids);
     const k = marca(id, texto);
     if (textosEnviados.has(k)) {
       textosEnviados.delete(k);
@@ -3204,16 +3230,23 @@ async function receber(d) {
     }
     if (!await loja.primeiraVez(key.id)) return;
     conhecida.falas = [...conhecida.falas, { de: "dono", texto: texto || "[m\xEDdia]", em: new Date(mundo.agora()).toISOString() }].slice(-40);
+    conhecida.sugestao = "";
     conhecida.calado_ate = new Date(mundo.agora() + 30 * 6e4).toISOString();
     conhecida.atualizado_em = new Date(mundo.agora()).toISOString();
     await loja.gravarConversa(conhecida);
     return;
   }
-  const viva = !!conhecida && mundo.agora() - Date.parse(conhecida.atualizado_em) < 24 * 36e5;
-  if (!viva && !veioDoAnuncio(m, texto)) return;
+  if (conhecida?.modo === "off") return;
+  if (!conhecida && !veioDoAnuncio({ ...m, _topo: { contextInfo: d.contextInfo } }, texto)) return lembrar(ids);
   if (!await loja.primeiraVez(key.id)) return;
   const em = new Date(mundo.agora()).toISOString();
-  const c = conhecida || { id, nome: String(d.pushName || "").slice(0, 60), falas: [], qtd: 0, endereco: "", lat: null, lng: null, pagamento: "", comprovante: "", calado_ate: null, atualizado_em: em };
+  const c = conhecida || novaConversa(id, String(d.pushName || "").slice(0, 60), await loja.conhecido(ids) ? "sugerir" : "auto", em);
+  if (!c.nome) c.nome = String(d.pushName || "").slice(0, 60);
+  if (conhecida && mundo.agora() - Date.parse(conhecida.atualizado_em) > 12 * 36e5) {
+    c.qtd = 0;
+    c.troca = false;
+    c.comprovante = "";
+  }
   const doc = m.documentMessage || m.documentWithCaptionMessage?.message?.documentMessage;
   const ehFoto = !!m.imageMessage || !!doc && /^(image\/|application\/pdf)/.test(String(doc.mimetype || ""));
   const loc = m.locationMessage || m.liveLocationMessage;
@@ -3247,17 +3280,22 @@ async function receber(d) {
   c.atualizado_em = em;
   await loja.gravarConversa(c);
   if (c.falas.filter((f) => f.de === "cliente").length === 1) {
-    await mundo.avisar("Cliente novo no zap", "Chegou gente do an\xFAncio. O Jarvis est\xE1 atendendo.").catch(() => {
+    await mundo.avisar(c.modo === "auto" ? "Cliente novo no zap" : "Conhecido teu chamou", c.modo === "auto" ? "Chegou gente do an\xFAncio. O assistente est\xE1 atendendo." : "O assistente n\xE3o responde, s\xF3 prepara a sugest\xE3o. Toca aqui.").catch(() => {
+    });
+    avisado.set(c.id, mundo.agora());
+  } else if (mundo.agora() - (avisado.get(c.id) || 0) > 45e3) {
+    avisado.set(c.id, mundo.agora());
+    await mundo.avisar("Cliente da tortinha respondeu", c.modo === "auto" ? "O assistente est\xE1 cuidando." : "Esse \xE9 contigo. Toca aqui para ver a sugest\xE3o.", false).catch(() => {
     });
   }
   if (texto.startsWith(COMPROVANTE)) return;
-  agendar(id);
+  agendar(c.id, mundo.esperaMs(texto, !c.falas.some((f) => f.de === "jarvis")));
 }
 async function guardarComprovante(c, f) {
   const mes = new Date(mundo.agora() - 30 * 864e5).toISOString();
   const antigos = f.codigo.length >= 10 ? await loja.pedidosDesde(mes) : [];
   const repetido = antigos.some((p) => p.conversa !== c.id && p.comprovante.includes(`ID ${f.codigo}`));
-  const alvo = (await loja.pedidosAbertos()).find((x) => x.conversa === c.id)?.total || c.qtd * (await loja.config()).preco;
+  const alvo = (await loja.pedidosAbertos()).find((x) => x.conversa === c.id)?.total || totalDe(c.qtd, await loja.config(), c.troca);
   const naoBate = f.valor > 0 && alvo > 0 && f.valor < Number(alvo);
   const resumo = `${repetido ? "ATEN\xC7\xC3O, J\xC1 USADO em outro pedido. " : ""}${naoBate ? `ATEN\xC7\xC3O, menor que os R$ ${alvo}. ` : ""}${resumoComprovante(f)}`;
   const noPedido = await emFila(async () => {
@@ -3291,27 +3329,31 @@ function lerJson(bruto) {
     return {
       resposta: String(o.resposta || "").trim(),
       qtd: Number.isFinite(q) && q > 0 && q < 100 ? q : 0,
-      endereco: String(o.endereco || "").trim().slice(0, 200),
+      endereco: /^(n[aã]o|sei l[aá]|nenhum|null|\?)/i.test(String(o.endereco || "").trim()) ? "" : String(o.endereco || "").trim().slice(0, 200),
       pagamento: /pix/i.test(String(o.pagamento)) ? "Pix" : /dinheiro/i.test(String(o.pagamento)) ? "Dinheiro" : "",
       fechar: o.fechar === true,
       cancelar: o.cancelar === true,
-      chamar_dono: o.chamar_dono === true
+      chamar_dono: o.chamar_dono === true,
+      mandar_pix: o.mandar_pix === true,
+      troca: o.troca === true
     };
   } catch {
     return null;
   }
 }
-function problema(r, preco, min) {
+function problema(r, preco, min, troca = null) {
   if (!r) return "vazia";
   if (r.split(/\s+/).length > 45) return "longa demais";
   if (/https?:|www\.|[{}\[\]]/i.test(r)) return "tem link ou c\xF3digo";
   for (const x of r.matchAll(/R\$\s*(\d+(?:[.,]\d{1,2})?)/gi)) {
     const v = Number(x[1].replace(",", "."));
-    if (v <= 0 || v % preco !== 0) return `pre\xE7o errado (cada uma \xE9 R$ ${preco})`;
+    const comTroca = !!troca && v + troca.desconto >= troca.min * preco && (v + troca.desconto) % preco === 0;
+    if (v <= 0 || v % preco !== 0 && !comTroca) return `pre\xE7o errado (cada uma \xE9 R$ ${preco})`;
   }
   for (const x of r.matchAll(/(\d+)\s*(?:min\b|minuto)/gi)) if (Number(x[1]) !== min) return `prazo errado (agora \xE9 ${min} minutos)`;
   if (/(pix|pagamento|dinheiro)[^.!?]{0,25}(caiu|confirmad|aprovad|entrou|recebid)|(caiu|confirmei|recebi|recebemos)[^.!?]{0,15}(pix|pagamento|dinheiro)/i.test(r) && !/comprovante/i.test(r)) return "confirmou pagamento, e s\xF3 o dono confirma";
-  if (/desconto|promo[cç][aã]o|brinde/i.test(r)) return "prometeu o que n\xE3o existe";
+  if (/\S+@\S+\.\S+|\d[\d.\/-]{8,}/.test(r)) return "n\xE3o escreva chave Pix nem n\xFAmero: marque mandar_pix que o sistema manda";
+  if (/promo[cç][aã]o|brinde/i.test(r) || !troca && /desconto/i.test(r)) return "prometeu o que n\xE3o existe";
   return null;
 }
 function montarPrompt(c, cfg, min, aberto) {
@@ -3327,7 +3369,8 @@ FATOS (s\xF3 existe isto; n\xE3o invente mais nada)
 - Tortinha de abacate geladinha no pote: R$ ${cfg.preco} cada. \xC9 o \xFAnico produto.
 - Entrega gr\xE1tis em Sobradinho. Prazo AGORA: uns ${min} minutos. N\xE3o prometa outro.
 - Potes dispon\xEDveis: ${cfg.estoque}. N\xE3o venda mais que isso.
-- Pagamento na entrega, no Pix ou em dinheiro.
+- Pagamento na entrega, no Pix ou em dinheiro. Se ela quiser pagar o Pix agora ou pedir a chave, marque mandar_pix: o sistema manda a chave sozinho. Nunca escreva a chave.
+${cfg.troca ? `- PECHINCHA: o pre\xE7o n\xE3o baixa de gra\xE7a. S\xF3 se ela pedir desconto E levar ${cfg.troca.min} ou mais, ofere\xE7a R$ ${cfg.troca.desconto} a menos em troca de postar no Instagram ou status marcando nosso n\xFAmero (${cfg.troca.min} saem por R$ ${cfg.troca.min * cfg.preco - cfg.troca.desconto}). Marque troca s\xF3 quando ela ACEITAR divulgar. Levando menos, mantenha o pre\xE7o e sugira a quantidade que cabe no dinheiro dela (com R$ ${cfg.preco * 5} d\xE1 pra 5).` : "- PECHINCHA: o pre\xE7o n\xE3o baixa. Sugira a quantidade que cabe no dinheiro dela."}
 - Leva abacate, leite condensado, creme de leite, bolacha, manteiga e lim\xE3o. Ou seja: TEM leite e trigo. Com alergia ou intoler\xE2ncia a isso, diga claro que tem e que \xE9 melhor n\xE3o comer.
 - Comprovante de Pix: n\xE3o comente nem agrade\xE7a, responda s\xF3 o resto da conversa. Se a pessoa PERGUNTAR se o Pix chegou, diga que vai confirmar e marque chamar_dono. NUNCA diga que o pagamento caiu.
 - Diabetes e outras d\xFAvidas de sa\xFAde, retirada no local, pedido para outro dia ou outra cidade, e o que n\xE3o estiver aqui: voc\xEA n\xE3o sabe, a n\xE3o ser que o dono tenha ensinado abaixo. Diga que vai confirmar e marque chamar_dono.
@@ -3337,7 +3380,9 @@ ${cfg.treino.trim().slice(0, 2e3)}` : ""}
 
 COMO FALAR
 - Igual gente no zap: curtinho (at\xE9 20 palavras), simp\xE1tico, simples, do jeito baiano sem exagero. No m\xE1ximo um emoji. Uma pergunta por vez. Sem lista e sem text\xE3o.
-- Responda primeiro o que a pessoa perguntou e depois puxe o pr\xF3ximo passo.
+- Responda primeiro o que a pessoa perguntou e depois puxe o pr\xF3ximo passo. Releia: a resposta tem que fazer sentido com a \xDALTIMA mensagem dela.
+- Varie o come\xE7o. N\xE3o comece toda mensagem com "Beleza", "Show" ou o nome dela.
+- Exemplos do jeito certo: "Oi! \xC9 R$ ${cfg.preco} cada, geladinha. Quantas tu quer?" / ${cfg.troca ? `"Com ${cfg.preco * 5} tu leva 5. Ou ${cfg.troca.min} por ${cfg.troca.min * cfg.preco - cfg.troca.desconto}, se postar marcando a gente. Qual fica melhor?"` : `"Com ${cfg.preco * 5} tu leva 5, fecha?"`} / "Sem problema, me diz a rua e um ponto de refer\xEAncia."
 - O caminho: quantas vai querer, depois a localiza\xE7\xE3o pelo WhatsApp (clipe > Localiza\xE7\xE3o) e o n\xFAmero da casa. Se ela n\xE3o souber mandar, aceite rua, quadra, n\xFAmero e ponto de refer\xEAncia.
 - N\xFAmero solto depois da localiza\xE7\xE3o \xE9 o n\xFAmero da casa, n\xE3o a quantidade.
 - N\xE3o repita pergunta j\xE1 respondida. Se a pessoa n\xE3o quiser, agrade\xE7a e n\xE3o insista.
@@ -3353,9 +3398,9 @@ CONVERSA
 ${c.falas.slice(-16).map((f) => `${f.de === "cliente" ? "Cliente" : "Voc\xEA"}: ${f.texto}`).join("\n")}
 
 Responda SOMENTE um JSON:
-{"resposta":"mensagem para o cliente","qtd":0,"endereco":"","pagamento":"","fechar":false,"cancelar":false,"chamar_dono":false}
+{"resposta":"mensagem para o cliente","qtd":0,"endereco":"","pagamento":"","fechar":false,"cancelar":false,"chamar_dono":false,"mandar_pix":false,"troca":false}
 - qtd: quantas tortinhas ela quer (0 se n\xE3o disse). endereco: s\xF3 o que ela escreveu. pagamento: "pix", "dinheiro" ou "".
-- fechar: true quando ela quer comprar e j\xE1 se sabe a quantidade e onde entregar.
+- fechar: true s\xF3 quando ela J\xC1 ACEITOU o pre\xE7o e a quantidade e j\xE1 se sabe onde entregar. Se est\xE1 pechinchando, em d\xFAvida ou falando de outra coisa, \xE9 false.
 - cancelar: true s\xF3 se ela desistiu de um pedido fechado.`;
 }
 function semIa(c, cfg) {
@@ -3395,6 +3440,8 @@ async function salvar(c) {
       c.lng = nova.lng;
     }
     c.calado_ate = nova.calado_ate;
+    c.modo = nova.modo;
+    c.fixo = nova.fixo;
   }
   await loja.gravarConversa(c);
 }
@@ -3413,7 +3460,7 @@ async function responder(id) {
 }
 async function responderUma(id) {
   const c = await loja.conversa(id);
-  if (!c || !esperaResposta(c)) return;
+  if (!c || c.modo === "off" || !esperaResposta(c)) return;
   const cfg = await loja.config();
   const calado = c.calado_ate && Date.parse(c.calado_ate) > mundo.agora();
   if (!cfg.ligado || calado) {
@@ -3439,9 +3486,10 @@ async function responderUma(id) {
 A resposta anterior foi recusada: ${recusa}. Corrija.` : "")).catch(() => null);
     if (!bruto) break;
     const lido = lerJson(bruto);
-    recusa = lido ? problema(lido.resposta, cfg.preco, min) || "" : "n\xE3o veio JSON";
+    recusa = lido ? problema(lido.resposta, cfg.preco, min, cfg.troca) || "" : "n\xE3o veio JSON";
     if (lido && !recusa) r = lido;
   }
+  if (!r && c.modo === "sugerir") return;
   if (!r) r = aberto ? { ...semIa(c, cfg), resposta: "Deixa eu confirmar aqui e j\xE1 te falo!", fechar: false, chamar_dono: true } : semIa(c, cfg);
   const agoraC = await loja.conversa(id);
   if (!agoraC) return;
@@ -3449,7 +3497,13 @@ A resposta anterior foi recusada: ${recusa}. Corrija.` : "")).catch(() => null);
     if (!timers.has(id)) agendar(id, 5e3);
     return;
   }
+  if (c.modo === "sugerir") {
+    c.sugestao = r.resposta;
+    return salvar(c);
+  }
   if (r.qtd) c.qtd = r.qtd;
+  const falouTroca = r.fechar && new RegExp(`R\\$\\s*${totalDe(c.qtd, cfg, true)}\\b`).test(r.resposta);
+  if (cfg.troca && c.qtd >= cfg.troca.min && (r.troca || falouTroca)) c.troca = true;
   if (r.endereco) c.endereco = r.endereco;
   if (r.pagamento) c.pagamento = r.pagamento;
   if (r.cancelar && aberto) {
@@ -3482,10 +3536,21 @@ A resposta anterior foi recusada: ${recusa}. Corrija.` : "")).catch(() => null);
       await dizer(c, resta > 0 ? `S\xF3 tenho ${resta} agora! Quer que eu separe ${resta === 1 ? "ela" : "elas"} pra tu?` : "Poxa, acabaram de levar as \xFAltimas! \u{1F62D} Te aviso na pr\xF3xima leva?");
       return salvar(c);
     }
-    const pagar = p.comprovante ? "no Pix" : c.pagamento === "Pix" ? "Pix na entrega" : c.pagamento === "Dinheiro" ? "dinheiro na entrega" : "paga na entrega, Pix ou dinheiro";
+    const pagar = p.comprovante || r.mandar_pix && cfg.pix ? "no Pix" : c.pagamento === "Pix" ? "Pix na entrega" : c.pagamento === "Dinheiro" ? "dinheiro na entrega" : "paga na entrega, Pix ou dinheiro";
     await alarme(p);
-    await dizer(c, `Fechado! \u{1F49A} ${p.qtd} tortinha${p.qtd > 1 ? "s" : ""}, R$ ${p.total}, ${pagar}. Chega em uns ${p.prazo_min} minutos!`);
+    await dizer(c, `Fechado! \u{1F49A} ${p.qtd} tortinha${p.qtd > 1 ? "s" : ""}, R$ ${p.total}, ${pagar}${p.troca ? ", e tu posta marcando a gente" : ""}. Chega em uns ${p.prazo_min} minutos!`);
+    if (r.mandar_pix && cfg.pix) await dizer(c, cfg.pix);
     return salvar(c);
+  }
+  if (r.mandar_pix && c.qtd > 0) {
+    c.pagamento = "Pix";
+    if (cfg.pix) {
+      await dizer(c, `D\xE1 R$ ${aberto?.total ?? totalDe(c.qtd, cfg, c.troca)}${cfg.pixNome ? `, no nome de ${cfg.pixNome}` : ""}. A chave \xE9 essa \u{1F447}`);
+      await dizer(c, cfg.pix);
+      if (!aberto && !temOnde) await dizer(c, "E me manda tua localiza\xE7\xE3o pra eu levar?");
+      return salvar(c);
+    }
+    r.chamar_dono = true;
   }
   if (r.chamar_dono) {
     const q = [...c.falas].reverse().find((f) => f.de === "cliente" && !f.texto.startsWith("["));
@@ -3505,12 +3570,13 @@ async function fecharPedido(c) {
       conversa: c.id,
       nome: c.nome,
       qtd: c.qtd,
-      total: c.qtd * cfg.preco,
+      total: totalDe(c.qtd, cfg, c.troca),
       endereco: c.endereco,
       lat: c.lat,
       lng: c.lng,
       pagamento: c.pagamento,
       comprovante: c.comprovante || "",
+      troca: c.troca && !!cfg.troca && c.qtd >= cfg.troca.min,
       status: "confirmado",
       prazo_min: prazo(await loja.pedidosAbertos(), agora),
       visto: false,
@@ -3520,6 +3586,7 @@ async function fecharPedido(c) {
     await loja.gravarPedido(p);
     await loja.gravarConfig({ ...cfg, estoque: cfg.estoque - c.qtd });
     c.comprovante = "";
+    c.troca = false;
     if (cfg.estoque - c.qtd <= 0) await mundo.avisar("Acabaram os potes", "Pausa o an\xFAncio para n\xE3o gastar \xE0 toa.");
     return p;
   });
@@ -3568,15 +3635,36 @@ async function assumir(id, dono) {
   if (!dono && esperaResposta(c)) agendar(id, 5e3);
   return c;
 }
+async function definirModo(id, modo) {
+  const c = await loja.conversa(id) || await loja.conversa(semNove(id)) || novaConversa(semNove(id), "", modo, new Date(mundo.agora()).toISOString());
+  c.modo = modo;
+  c.fixo = true;
+  c.sugestao = "";
+  c.calado_ate = null;
+  await loja.gravarConversa(c);
+  if (modo !== "off" && esperaResposta(c)) agendar(c.id, 4e3);
+  return c;
+}
+async function enviarComoDono(id, texto) {
+  const c = await loja.conversa(id);
+  if (!c) return false;
+  await dizer(c, texto);
+  c.falas[c.falas.length - 1].de = "dono";
+  c.sugestao = "";
+  await salvar(c);
+  return true;
+}
 async function simular(texto) {
   const cfg = await loja.config();
   const em = new Date(mundo.agora()).toISOString();
-  const c = { id: "teste", nome: "", falas: [{ de: "cliente", texto: texto.slice(0, 500), em }], qtd: 0, endereco: "", lat: null, lng: null, pagamento: "", comprovante: "", calado_ate: null, atualizado_em: em };
+  const c = novaConversa("teste", "", "auto", em);
+  c.falas = [{ de: "cliente", texto: texto.slice(0, 500), em }];
   const min = prazo(await loja.pedidosAbertos(), mundo.agora());
   const bruto = await mundo.ia(montarPrompt(c, { ...cfg, estoque: cfg.estoque || 1 }, min)).catch(() => null);
   const r = bruto ? lerJson(bruto) : null;
   if (!r) return `(IA fora do ar) ${semIa(c, cfg).resposta}`;
-  const p = problema(r.resposta, cfg.preco, min);
+  if (r.mandar_pix && cfg.pix) return `${r.resposta} (e manda a chave ${cfg.pix})`;
+  const p = problema(r.resposta, cfg.preco, min, cfg.troca);
   return p ? `(barrada: ${p}) ${r.resposta}` : r.resposta;
 }
 function numeros(pedidos, conversas, agora) {
@@ -4789,7 +4877,7 @@ async function handler22(req, res) {
         const cs = await loja.conversasRecentes(new Date(Date.now() - 30 * 864e5).toISOString(), 300);
         const duvidas = [...new Set(cs.flatMap((c) => c.falas.filter((f) => f.duvida).map((f) => f.texto)))].slice(0, 20);
         const cfg = await loja.config();
-        return res.status(200).json({ treino: cfg.treino || "", preco: cfg.preco, duvidas });
+        return res.status(200).json({ treino: cfg.treino || "", preco: cfg.preco, pix: cfg.pix || "", pixNome: cfg.pixNome || "", troca: cfg.troca || { min: 0, desconto: 0 }, duvidas });
       }
       const hoje = new Date(Date.now() - 18 * 36e5).toISOString();
       const [config, recentes, abertos, zap] = await Promise.all([loja.config(), loja.pedidosDesde(hoje), loja.pedidosAbertos(), getEvolutionState(INSTANCIA)]);
@@ -4819,12 +4907,26 @@ async function handler22(req, res) {
       case "treino": {
         const preco = Number(b.preco);
         if (!(preco >= 1 && preco <= 500)) return res.status(400).json({ error: "Pre\xE7o inv\xE1lido." });
-        await ajustar({ treino: String(b.treino || "").slice(0, 2e3), preco });
+        const min = Math.floor(Number(b.trocaMin) || 0), desconto = Math.floor(Number(b.trocaDesconto) || 0);
+        if (min > 0 && desconto >= min * preco) return res.status(400).json({ error: "O desconto t\xE1 maior que o pedido." });
+        await ajustar({ treino: String(b.treino || "").slice(0, 2e3), preco, pix: String(b.pix || "").trim().slice(0, 80), pixNome: String(b.pixNome || "").trim().slice(0, 60), troca: min > 0 && desconto > 0 ? { min, desconto } : null });
         return res.status(200).json({ ok: true });
       }
       case "simular": {
         const t = String(b.texto || "").trim();
         return t ? res.status(200).json({ resposta: await simular(t) }) : res.status(400).json({ error: "Escreve uma pergunta." });
+      }
+      case "modo": {
+        const bruto = String(b.id || ""), id = bruto.endsWith("@lid") ? bruto : bruto.replace(/\D/g, "").replace(/^(?=\d{10,11}$)/, "55");
+        if (!id.endsWith("@lid") && !/^55\d{10,11}$/.test(id)) return res.status(400).json({ error: "N\xFAmero inv\xE1lido. Usa DDD + n\xFAmero." });
+        if (!["auto", "sugerir", "off"].includes(b.modo)) return res.status(400).json({ error: "Op\xE7\xE3o inv\xE1lida." });
+        await definirModo(id, b.modo);
+        return res.status(200).json({ ok: true });
+      }
+      case "enviar": {
+        const t = String(b.texto || "").trim().slice(0, 1e3);
+        if (!t) return res.status(400).json({ error: "A mensagem t\xE1 vazia." });
+        return await enviarComoDono(String(b.id || ""), t) ? res.status(200).json({ ok: true }) : res.status(404).json({ error: "Conversa n\xE3o encontrada." });
       }
       case "assumir": {
         const c = await assumir(String(b.id || ""), b.valor === true);
