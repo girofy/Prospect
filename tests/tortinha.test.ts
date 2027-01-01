@@ -112,3 +112,18 @@ test('comprovante não tem resposta, mas avisa o dono; pergunta pendente continu
   assert.equal(saida.length, s); assert.ok(avisos.includes('Comprovante de Pix')); ia = [];
   await txt(A, 'demora muito?'); await msg(A, foto); ia.push({ resposta: 'Já já chega!' }); await responder(A); assert.equal(saida.at(-1), 'Já já chega!');
 });
+import { montarPrompt as mp, numeros, assumir, simular } from '../api/lib/tortinha';
+test('treino entra no prompt; dúvida fica marcada para ensinar', async () => {
+  cfg.treino = 'Dura 2 dias na geladeira.'; await txt(A, 'Quero uma tortinha!'); assert.match(mp(conv.get(A)!, cfg, 20), /ENSINOU[\s\S]*Dura 2 dias/);
+  await txt(A, 'entrega em Juazeiro?'); ia.push({ resposta: 'Vou confirmar e te falo!', chamar_dono: true }); await responder(A);
+  assert.deepEqual(conv.get(A)!.falas.filter(f => f.duvida).map(f => f.texto), ['entrega em Juazeiro?']);
+});
+test('assumir cala e devolver volta; simular não envia', async () => {
+  await txt(A, 'Quero uma tortinha!'); await assumir(A, true); await responder(A); assert.equal(saida.length, 0);
+  await assumir(A, false); ia.push({ resposta: 'Quantas?' }); await responder(A); assert.equal(saida.length, 1);
+  ia.push({ resposta: 'É R$ 10!' }); assert.equal(await simular('quanto é?'), 'É R$ 10!'); assert.equal(saida.length, 1); assert.equal(conv.size, 1);
+});
+test('números: dia da Bahia, cancelado fora', async () => {
+  await pedir(A, 2); await pedir(B, 1); await mudarPedido([...ped.keys()][1], 'cancelado'); const n = numeros([...ped.values()], [...conv.values()], t);
+  assert.equal(n.potes, 2); assert.equal(n.total, 20); assert.equal(n.clientes, 2); assert.equal(n.compraram, 1); assert.equal(n.cancelados, 1); assert.equal(n.pico, 8); assert.equal(n.dias[6].potes, 2);
+});
