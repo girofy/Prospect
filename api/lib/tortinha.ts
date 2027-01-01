@@ -7,7 +7,7 @@ import { supabase } from './supabaseClient';
 import { completarTexto, lerMidia } from './gemini';
 import { sendEvolutionText, fetchEvolutionMedia } from './evolution';
 import { transcribeAudio } from './transcribe';
-import { pushOwner } from './alert';
+import { pushOwner, CANAL_TORTINHA } from './alert';
 
 export const INSTANCIA = (process.env.TORTINHA_INSTANCE || 'tortinha').trim();
 
@@ -107,7 +107,7 @@ const resumoComprovante = (f: Foto) => [f.valor ? `R$ ${f.valor.toFixed(2).repla
 // Saídas para o mundo (também trocáveis nos testes).
 export const mundo = {
   enviar: (id: string, texto: string, digitando: number) => sendEvolutionText(id, texto, digitando, INSTANCIA),
-  avisar: (titulo: string, texto: string) => pushOwner(titulo, texto, true, { max: true, clique: linkPainel() }),
+  avisar: (titulo: string, texto: string) => pushOwner(titulo, texto, true, { max: true, clique: linkPainel(), canal: CANAL_TORTINHA }),
   ia: (prompt: string) => completarTexto(prompt),
   ouvir: async (key: any, message: any) => {
     const m = await fetchEvolutionMedia(key, message, INSTANCIA);

@@ -1,7 +1,7 @@
 // Painel do Jarvis da Tortinha (rota protegida pelo login do painel).
 import { loja, ajustar, mudarPedido, marcarVisto, mapa, prazo, appUrl, INSTANCIA } from '../lib/tortinha';
 import { getEvolutionCfg, getEvolutionState } from '../lib/evolution';
-import { pushOwner } from '../lib/alert';
+import { pushOwner, CANAL_TORTINHA } from '../lib/alert';
 import { mesmoChip, CHIP_TORTINHA } from '../lib/chips';
 
 async function evo(caminho: string, method: string, body?: unknown): Promise<{ ok: boolean; status: number; j: any }> {
@@ -39,7 +39,7 @@ export default async function handler(req: any, res: any) {
       const pedidos = [...abertos, ...recentes.filter(p => !ids.has(p.id))].map(p => ({ ...p, mapa: mapa(p) }));
       const vendidos = recentes.filter(p => p.status !== 'cancelado');
       return res.status(200).json({
-        config, pedidos, zap, prazo: prazo(abertos, Date.now()),
+        config, pedidos, zap, canal: CANAL_TORTINHA, prazo: prazo(abertos, Date.now()),
         vendidas: vendidos.reduce((s, p) => s + p.qtd, 0), total: vendidos.reduce((s, p) => s + p.total, 0),
       });
     }
@@ -65,7 +65,7 @@ export default async function handler(req: any, res: any) {
         return res.status(200).json({ codigo: await conectar(n) });
       }
       case 'testar-alarme':
-        return res.status(200).json({ ok: await pushOwner('TESTE: pedido novo', 'Se tocou alto, o alarme está pronto.', true, { max: true }) });
+        return res.status(200).json({ ok: await pushOwner('TESTE: pedido novo', 'Se tocou alto, o alarme está pronto.', true, { max: true, canal: CANAL_TORTINHA }) });
       default: return res.status(400).json({ error: 'Ação inválida.' });
     }
   } catch (err: any) {

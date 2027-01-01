@@ -17,6 +17,7 @@ button:disabled{opacity:.5}.forte{background:#2f7d32;color:#fff!important}.perig
 input{font:18px system-ui;width:100%;padding:13px 14px;border-radius:12px;border:2px solid #d3dccb;margin:10px 0;background:#fff;color:inherit}
 #rede{background:#fff3d6;color:#5d4300;border-radius:14px;padding:12px 16px;margin-bottom:12px}
 .comp{background:#fff3d6;color:#5d4300;border-radius:12px;padding:10px 12px;margin-top:10px;font-size:15px}
+.canal{font-weight:700;word-break:break-all;background:#f4f6f1;border-radius:12px;padding:12px;margin:10px 0;user-select:all}
 #erro{background:#fbe5e1;color:#9b2415;border-radius:14px;padding:12px 16px;margin-bottom:12px}
 .codigo{font-size:32px;font-weight:800;letter-spacing:.12em;text-align:center;margin:12px 0}
 </style></head><body>
@@ -28,7 +29,7 @@ input{font:18px system-ui;width:100%;padding:13px 14px;border-radius:12px;border
  <h2>Entregas</h2><div id="pedidos"></div>
  <h2>Ajustes</h2>
  <section class="bloco" id="instalar"><strong>App no celular</strong><p class="sub" id="comoinstalar">No Chrome, toca nos três pontinhos e em "Adicionar à tela inicial".</p><button id="btinstalar" class="forte" style="width:100%;margin-top:10px" hidden>Instalar o app</button></section>
- <section class="bloco"><strong>Alarme</strong><p class="sub">Toca no app ntfy do teu celular.</p><button id="testar" style="width:100%;margin-top:10px">Testar alarme</button></section>
+ <section class="bloco"><strong>Alarme</strong><p class="sub">1. Instala o app ntfy. 2. Entra no canal abaixo. 3. Testa.</p><p id="canal" class="canal"></p><div class="acoes" style="margin-top:0"><a class="bt" id="entrarcanal">Entrar no canal</a><button id="copiar">Copiar nome</button></div><button id="testar" style="width:100%;margin-top:10px">Testar alarme</button></section>
  <section class="bloco"><strong>WhatsApp do anúncio</strong><p class="sub" id="zap"></p><div id="parear"><label class="sub" for="numero">Número com 55 e DDD</label><input id="numero" inputmode="numeric" value="557481017188"><button id="conectar" style="width:100%">Gerar código</button><div id="codigo"></div></div></section>
 </main>
 <script>
@@ -39,7 +40,9 @@ const le=(k,p)=>{try{return JSON.parse(localStorage.getItem(k))??p}catch{return 
 // Sem internet: mostra o último estado salvo e guarda os toques de "Saí" e "Entregue" para enviar depois.
 const aplica=(d,q)=>{for(const x of q){const p=d.pedidos.find(y=>y.id===x.id);if(p)p.status=x.status}return d};
 function aviso(off){const n=le('tort_fila',[]).length,h=le('tort_hora','');$('rede').hidden=!off;$('rede').textContent=off?`Sem conexão com o servidor.${h?` Mostrando o que tinha às ${h}.`:''}${n?` ${n} toque${n>1?'s':''} esperando para enviar.`:''}`:''}
-async function esvaziar(){for(let q=le('tort_fila',[]);q.length;q=le('tort_fila',[])){try{await api(q[0])}catch(e){if(e.rede||e.sessao)throw e}grava('tort_fila',le('tort_fila',[]).slice(1))}}
+let enviando=null;
+function esvaziar(){return enviando||=(async()=>{for(let q=le('tort_fila',[]);q.length;q=le('tort_fila',[])){const x=q[0];try{await api(x)}catch(e){if(e.rede||e.sessao)throw e}
+ grava('tort_fila',le('tort_fila',[]).filter(y=>!(y.id===x.id&&y.status===x.status&&y.em===x.em)))}})().finally(()=>{enviando=null})}
 async function api(body){const r=await fetch('/api/tortinha',{method:body?'POST':'GET',headers:{Authorization:'Bearer '+tk,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(body?60000:20000)}).catch(()=>{throw Object.assign(new Error('Sem conexão com o servidor.'),{rede:true})});
  if(r.status>=502)throw Object.assign(new Error('O servidor ainda está ligando.'),{rede:true});
  if(r.status===401){$('app').hidden=true;$('entrar').hidden=false;throw Object.assign(new Error('Entra com a senha.'),{sessao:true})}
@@ -50,6 +53,7 @@ function desenhar(){const d=dados,c=d.config;$('entrar').hidden=true;$('app').hi
  const on=d.zap==='open';$('estado').textContent=!on?'WhatsApp desconectado':c.ligado?`Atendendo. Prazo agora: ${d.prazo} min`:'Desligado: ninguém é respondido';
  $('estoque').textContent=c.estoque;$('menos').disabled=c.estoque<1;$('resumo').textContent=`Vendidas: ${d.vendidas} · R$ ${d.total}`;
  $('zap').textContent=on?'Conectado.':'Não conectado.';$('parear').hidden=on;
+ $('canal').textContent=d.canal||'Canal não configurado no servidor';$('entrarcanal').href=d.canal?'ntfy://ntfy.sh/'+encodeURIComponent(d.canal):'#';
  const box=$('pedidos');box.replaceChildren();
  const ab=d.pedidos.filter(p=>p.status==='confirmado'||p.status==='saiu');
  if(!ab.length)box.append(el('p','bloco sub','Nenhuma entrega agora. Quando chegar pedido, o alarme toca.'));
@@ -70,6 +74,7 @@ async function agir(b){if(ocupado)return;ocupado=true;try{
  const r=await api(b);await carregar();return r}catch(e){erro(e.message)}finally{ocupado=false}}
 $('ligar').onclick=()=>agir({acao:'ligado',valor:!dados.config.ligado});
 $('menos').onclick=()=>agir({acao:'estoque',valor:dados.config.estoque-1});$('mais').onclick=()=>agir({acao:'estoque',valor:dados.config.estoque+1});
+$('copiar').onclick=async()=>{try{await navigator.clipboard.writeText(dados.canal);$('copiar').textContent='Copiado'}catch{erro('Segura o dedo no nome do canal para copiar.')}};
 $('testar').onclick=async()=>{const r=await agir({acao:'testar-alarme'});if(r&&!r.ok)erro('O alarme não saiu. Falta o canal do ntfy no servidor.')};
 $('conectar').onclick=async()=>{const b=$('conectar');b.disabled=true;b.textContent='Gerando…';const r=await agir({acao:'conectar',numero:$('numero').value});b.disabled=false;b.textContent='Gerar código';
  if(r&&r.codigo){$('codigo').replaceChildren(el('div','codigo',r.codigo),el('p','sub','No WhatsApp: Aparelhos conectados > Conectar aparelho > Conectar com número de telefone. Digita esse código.'))}};
